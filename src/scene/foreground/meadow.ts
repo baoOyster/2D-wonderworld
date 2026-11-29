@@ -8,7 +8,7 @@
  */
 import type { Renderer } from '../../core/renderer-types.ts';
 import { Layer } from '../layers.ts';
-import type { Env, SceneObject } from '../types.ts';
+import type { Env, GroundDrawable, SceneObject } from '../types.ts';
 import { Flowers } from './flowers.ts';
 import { Grass } from './grass.ts';
 
@@ -39,17 +39,28 @@ export class Meadow implements SceneObject {
   readonly flowers: Flowers;
   readonly grass: Grass;
   readonly order: readonly MeadowItem[];
+  private readonly drawables: readonly GroundDrawable[];
 
   constructor(flowers = new Flowers(), grass = new Grass()) {
     this.flowers = flowers;
     this.grass = grass;
     this.order = meadowOrder(flowers, grass);
+    this.drawables = this.order.map((it) => ({
+      y: it.y,
+      draw: it.kind === 'flower'
+        ? (r, env) => this.flowers.drawFlower(r, env.palette, it.index, env.dayPhase)
+        : (r, env) => this.grass.drawTuft(r, env.palette, it.index),
+    }));
     this.algorithms = [...flowers.algorithms, ...grass.algorithms, 'Thuật toán hoạ sĩ (sắp theo y gốc)'];
   }
 
   update(env: Env): void {
     this.flowers.update(env);
     this.grass.update(env);
+  }
+
+  groundDrawables(): readonly GroundDrawable[] {
+    return this.drawables;
   }
 
   draw(r: Renderer, env: Env): void {

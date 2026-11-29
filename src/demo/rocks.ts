@@ -88,10 +88,10 @@ function drawLake(fb: Framebuffer, r: Renderer, palette: Palette): void {
     }
   }
 
-  // Gợn ngang: vài vệt sáng mảnh, dài ngắn khác nhau như mặt nước gợn.
+  // Gợn ngang: vài vệt sáng mảnh nằm gọn trong mặt hồ (1040, 586; rx 175, ry 50).
   const lines = [
-    [830, 600, 120], [1000, 616, 150], [1180, 606, 96],
-    [880, 636, 90], [1080, 646, 130], [1240, 628, 70],
+    [930, 578, 70], [1025, 588, 90], [1110, 576, 60],
+    [955, 604, 65], [1055, 612, 80],
   ] as const;
   for (const [x, y, len] of lines) r.line(x, y, x + len, y, withAlpha(palette.waterHighlight, 0.6), 1, 'dda');
 }

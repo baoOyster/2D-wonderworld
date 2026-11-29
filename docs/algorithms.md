@@ -12,6 +12,7 @@ chung. Mỗi issue cập nhật phần tương ứng ngay trong PR của mình.
 - [#33 — Scene types & layers](#33--scene-types--layers)
 - [#8 — Camera & vòng lặp engine](#8--camera--vòng-lặp-engine)
 - [#34 — Renderer hoàn chỉnh](#34--renderer-hoàn-chỉnh)
+- [#9 — Input, hit-test & World](#9--input-hit-test--world)
 - [#5 — Palette ngày/đêm](#5--palette-ngàyđêm)
 
 ---
@@ -566,6 +567,91 @@ Test: `tests/scene-types.test.ts`.
   quan hệ z-order giữa các nhóm.
 - Test dựng một `SceneObject` mẫu (kèm `UiActions`, `Renderer` giả) để chắc
   hợp đồng dùng được: `update`, `draw`, `hitPolygons`, `onClick`, callbacks.
+
+## #9 — Input, hit-test & World
+
+Mã nguồn: `src/core/hit-test.ts`, `src/core/input.ts`, `src/scene/world.ts`.
+Test: `tests/hit-test.test.ts`, `tests/input.test.ts`, `tests/world.test.ts`.
+Demo thử tay: `?demo=world`.
+
+### Point-in-polygon & broad phase
+
+- `pointInPolygon(p, poly)` dùng **ray casting even-odd**: bắn tia ngang sang
+  phải, đếm số cạnh cắt; số lẻ là trong. Không dùng API hit-test của canvas.
+- Kiểm tra **điểm trên biên trước** bằng tích chéo có chuẩn hoá sai số theo độ
+  dài cạnh; nhờ vậy điểm trên cạnh/đỉnh luôn được coi là trong, tránh lỗi khi
+  tia đi đúng qua đỉnh.
+- `boundsOf(polygons)` gộp AABB mọi đỉnh; `boundsContain` kiểm tra nhanh. Khi
+  pick: sort layer tăng dần, duyệt **ngược** (vật vẽ sau nằm trên), bỏ vật
+  không `interactive`, thử AABB trước rồi mới ray cast từng polygon.
+
+### Quy đổi toạ độ & camera
+
+- `canvasPointToLogical(point, rect, canvasW, canvasH)` bù CSS scale/letterbox:
+  `x = (clientX − rect.left) / rect.width · canvasWidth` (tương tự y), cho ra
+  pixel canvas (backing store) mà `Camera.screenToWorld` chờ đợi.
+- Camera đã gồm `RENDER_SCALE`; world → screen = `RS · (zoom·world + pan)`.
+- Zoom quanh con trỏ: giữ nguyên điểm world dưới chuột bằng
+  `pan' = screen/RS − zoom' · worldUnderCursor`, rồi clamp pan trong world.
+- Pan: kéo chuột giữa/phải hoặc `Space` + kéo trái;
+  `camera.pan += Δscreen / RENDER_SCALE` (camera tự clamp), không lộ ngoài world.
+
+### Input (`attachInput`)
+
+- `pointerdown/up`: nhấn-thả trái trong bán kính 4 px là click → pick + `onClick`;
+  click nền → `select(null)`.
+- `pointermove`: hover + đổi cursor `pointer`/`default`; khi pan thì cộng delta.
+- `wheel` (`passive: false`): `factor = exp(−deltaY · 0.0015)`, zoom quanh con trỏ.
+- Phím: `N` ngày/đêm, `+`/`-` zoom quanh tâm, `0` reset, `Esc` bỏ chọn; bỏ qua
+  khi focus ở `input`/`textarea`/`contenteditable`.
+- Trả hàm cleanup gỡ toàn bộ listener.
+
+### World
+
+- `World(camera, objects, theme, callbacks?)` sort theo `layer` **một lần**, giữ
+  ổn định thứ tự cùng layer.
+- `update`: `theme.update` → tạo `Env` mới (`time`, `dt`, `dayPhase`, `palette`,
+  `camera`) → gọi `update` từng vật. `draw` vẽ theo đúng thứ tự đã sort.
+- `pickAt/pickFromScreen`: point-in-polygon như trên; `hoverFromScreen` cập nhật
+  hover; `clickFromScreen` chọn + gọi `onClick`.
+- Implement `UiActions` (`toggleDayNight`, `select`, `getSelected`) và gọi
+  `WorldCallbacks.onSelectionChange/onHoverChange` **chỉ khi trạng thái đổi**.
+- `drawOverlay`: tạm vẽ viền polygon vật đang chọn bằng `palette.selection`
+  (hiệu ứng đầy đủ ở #25).
+
+## #24 — Info panel & toolbar
+
+Mã nguồn: `src/ui/panel.ts`, `src/ui/toolbar.ts`, `src/ui/index.ts`,
+`src/ui/labels.ts`, `src/ui/ui.css`.
+Test: `tests/ui-labels.test.ts`, `tests/ui-dom.test.ts` (nhãn/zoom, panel & toolbar
+với DOM stub tối giản; vẫn nên xem trực tiếp `?demo=world`).
+Demo thử tay: `?demo=world`.
+
+### Panel thông tin
+
+- `createInfoPanel(root, { onClose })` dựng `aside` với tiêu đề, mô tả và danh
+  sách chip thuật toán. Nội dung đặt qua `textContent`, không `innerHTML`.
+- `setObject(obj | null)` chỉ vẽ lại khi vật đổi; `null` ẩn panel. Đóng bằng nút
+  `×` hoặc `Esc` → `onClose` (lớp gọi `world.select(null)`).
+- `aria-live="polite"`, tiêu đề gắn `aria-labelledby`, nút đóng có `aria-label`.
+  Panel `pointer-events: auto` còn shell `none`, nên click ngoài panel vẫn xuống
+  canvas; dưới 720 px chuyển thành bottom sheet cao tối đa 40vh.
+
+### Toolbar
+
+- Nút `+`/`−` gọi `camera.zoomAt(tâm framebuffer, 1.2)`; "Đặt lại" gọi
+  `camera.reset()`; nút ngày/đêm gọi `world.toggleDayNight()`.
+- `sync()` đọc lại `camera.zoom` và `world.environment.dayPhase` để nhãn zoom &
+  Ngày/Đêm luôn khớp, kể cả khi đổi bằng chuột/phím tắt (`N`, `+`, `-`, `0`).
+- Có `role="toolbar"`, `aria-label`, `aria-pressed` cho nút ngày/đêm, và dòng gợi
+  ý phím tắt.
+
+### Gắn UI
+
+- `mountUi(container, engine, world)` tạo shell + toolbar + panel, chạy một vòng
+  `requestAnimationFrame` đồng bộ lựa chọn/nhãn; trả hàm cleanup huỷ vòng lặp và
+  gỡ DOM/listener.
+- `UiEngine` chỉ cần `{ camera, framebuffer }`; `main.ts` sẽ gọi một dòng ở #26.
 
 ## #8 — Camera & vòng lặp engine
 
@@ -1367,51 +1453,91 @@ Cầu gỗ kết hợp nhiều thuật toán đồ họa trong một vật thể
 Việc tính toán tọa độ bằng công thức thay vì hardcode từng chi tiết giúp cấu trúc cầu nhất quán, dễ điều chỉnh và thuận tiện khi tích hợp vào cảnh 2D.
 
 
+## #10 — Bầu trời, sao và thiên thể
+
+`Sky` phủ world 1280×720 bằng 32 dải đa giác tô scanline. Màu mỗi dải được nội suy tuyến tính qua ba điểm `skyTop → skyMid → skyBottom` của palette đang hoạt động, nên nền chuyển sắc cùng Theme ngày/đêm.
+
+`Stars` tạo cố định 70 vị trí bằng RNG seed `0x51a7` khi nạp module; vùng quanh tâm trăng được loại khỏi danh sách. Trong mỗi khung, alpha được điều chế bởi `sin(time × speed + phase)` và tăng tuyến tính khi `dayPhase > 0.35`. Một số sao dùng ô vuông 2×2, các sao còn lại là chấm midpoint circle.
+
+`Celestial` đặt mặt trời tại `(1188, 85)`, bán kính 34 và trăng tại `(1188, 150)`, bán kính 30. Các vòng glow dùng alpha source-over; đĩa có viền màu pha từ màu thiên thể và `inkSoft`, crater trăng dùng midpoint circle. Crossfade lấy smoothstep của `dayPhase`; hit polygon 32 đỉnh chỉ được trả về khi opacity thiên thể vượt 0,2. Click gọi `toggleDayNight()` qua `UiActions`, không phụ thuộc DOM.
+
+Factory `createBackground()` trả các object theo thứ tự layer: `Sky`, `Stars`, `Celestial`.
+# #11 — Mây ellipse và biến đổi
+
+`CloudLayer` dựng năm cụm mây bằng geometry sinh một lần từ RNG seed cố định. Mỗi cụm có 4–7 midpoint ellipse chồng lấp; một khối ellipse lệch nhẹ xuống tạo bóng đáy bằng `cloudShade`. Ban đêm bóng pha alpha từ `moonGlow`, còn khối mây giữ `palette.cloud` để không chìm thành silhouette tối.
+
+Mỗi cụm có một `Node` gốc đặt tại tâm và scale đều 0,7–1,3. `mat3Apply(root.worldMatrix(), puffCenter)` biến đổi tâm puff local sang world; bán kính ellipse được scale cùng hệ số. Tọa độ ngang tiến theo thời gian ở tốc độ 4–12 world px/s rồi wrap trong chu kỳ world width cộng hai margin; bobbing dọc nhỏ dùng sin. Scale và vận tốc được cố định theo seed để tạo khác biệt parallax nhẹ.
+
+Object nằm ở `CLOUD = 3`, dưới núi layer 4; không tương tác. Factory `createBackground()` đăng ký lớp này cùng trời, sao và thiên thể.
+
+## #12 — Núi, rừng silhouette và nền đất
+
+`Mountains` dựng dãy xa bằng đa giác nhiều đỉnh từ đỉnh `(1188, 282)` xuống đế `y = 430`, sau đó thêm các mặt sáng/tối bằng polygon phụ. Sườn gần và đồi phải vẽ tiếp phía trước. Hai dải sương alpha thấp nằm ở chân núi. `Forest` sinh trước 30 cây xa và 18 cây gần bằng RNG seed cố định; thân và tán là đa giác silhouette, có thông cao phía trái sau vị trí thân cây cổ thụ. `Ground` phủ kín đáy, mép trên gợn quanh `y = 460`, kèm hai dải địa hình tối/sáng.
+
+Thứ tự layer tạo chiều sâu bằng painter's algorithm: núi xa/gần (4–5), rừng xa/gần (6–7), đất (8), hồ (9). Mọi đa giác dùng scanline polygon fill qua `Renderer`; geometry được tạo một lần, màu lấy từ palette ngày/đêm.
+
+## #13 — Hồ, gợn DDA và phản chiếu
+
+`Lake` tạo bờ ellipse, mặt nước nông, lòng hồ sâu lệch nhẹ và highlight bằng midpoint ellipse. Mười hai gợn sóng có tham số vị trí cố định từ RNG seed; `sin(time × speed + phase)` dịch chúng theo chiều dọc. Mỗi đoạn tính nửa bề rộng ellipse tại hàng y hiện tại, kẹp hai đầu vào biên và xác nhận điểm nằm trong hồ trước khi gọi DDA. Alpha theo từng gợn giảm độ gắt.
+
+Năm ellipse phản chiếu ánh trăng xếp dọc gần `x = 1188`, tăng/giảm alpha theo `dayPhase`; các glint ban ngày lấy màu `waterHighlight`. Viền hồ vẽ bằng ellipse midpoint màu `ink`. Hit-test dùng đa giác world-space 40 đỉnh trên cùng hình ellipse; `onClick` chọn object qua `UiActions`. Layer `LAKE = 9` đặt hồ trên nền đất và dưới cầu/cá/đá.
+
+Hồ theo layout issue #13 có tâm `(1010, 590)`, bán kính `300 × 66`; hit area, bờ và vùng ripple dùng chung kích thước. Phản chiếu trăng xếp quanh `x ≈ 1188` như vị trí thiên thể đã quy định.
+
+Tương tác bổ sung: click trên hồ lưu world position vào `lastClickPosition` và thời gian vào `lastClickTime` để cá có thể đọc và tản ra. Ba vòng ellipse mở rộng, trễ nhẹ nhau, rồi fade trong 1,5 giây. Khi `env.pointer` nằm trong ellipse nước, một gợn nhỏ pulse theo con trỏ; ngoài hồ thì không vẽ.
+
+## #18 — Nấm, bụi cây và lá tiền cảnh
+
+`createDecor()` đăng ký bụi cây trước nấm nhỏ ở layer `SMALL_DECOR`, rồi lá ở `LEAF_FG`. Bụi ghép 4–7 ellipse vào một mask và tô ba tông để che các chân cây/nhà mà không che cửa. Nấm lớn vẽ thân polygon và mũ vòm; các đốm midpoint circle được cắt theo mask mũ. Nấm nhỏ sinh theo seed cố định thành hai cụm và nghiêng nhẹ bằng ma trận tịnh tiến/rotation. Lá được xấp xỉ từ ellipse polygon, xoay quanh tâm bằng `mat3`, rồi tô và viền bằng polygon fill.
+
+Các màu lấy từ palette hiện tại; nấm lớn có halo alpha nhẹ ban đêm. Hình học được lưu tĩnh, không dùng random trong draw. Lá lớn tập trung ở góc phải dưới để tạo khung tiền cảnh; dương xỉ nhỏ nằm sát mép trái.
+
+Đốm trên ba nấm lớn có halo alpha dao động theo `sin(time × 1.15 + phase)`; phase riêng giúp mỗi cây lên/xuống sáng lệch nhịp. Bụi và lá dò con trỏ với ellipse hit vùng; lúc con trỏ vừa đi vào, Node quay quanh gốc theo dao động `sin(ωt)·exp(−kt)`, rồi tự tắt sau khoảng 1,5 giây.
+
+## #29 — Thỏ và chim
+
+Thỏ tại `(346, 585)` ghép thân, đầu, tai và đuôi vào một mask có outline; chân trước/sau là mask viền riêng vẽ phía trên. Tai là Node con, vểnh theo `env.pointer`. Click gọi `select` và khởi động bước nhảy parabol 0,6 giây với squash nhẹ khi tiếp đất; hit polygons bao thân và đầu.
+
+Hai chim dùng midpoint ellipse cho thân, polygon cho cánh và mỏ. Cánh là Node riêng vỗ theo sin; tọa độ bay ngang wrap trong vùng trời phía phải. Alpha giảm dần khi `dayPhase` tiến tới 0,4 để chim chỉ hiện ban ngày. Khi pointer đến gần, nhịp vỗ tăng nhanh và chim bật lên rồi hạ về quỹ đạo theo hàm suy giảm.
 
 ## #20 — Đá ven hồ, sỏi & lau sậy
 
 File: `src/scene/rocks/rocks.ts` (đá, sỏi), `src/scene/rocks/reeds.ts` (lau sậy), `src/scene/rocks/index.ts` (`createRocks()`).
-Demo: `?demo=rocks` (nền hồ tạm) và `?demo=scene` (`&phase=day` / `&phase=night`). Ảnh: `docs/evidence/issue-20-day.png` / `-night.png` (cận cảnh `?demo=rocks`) và `docs/evidence/issue-20-scene-day.png` / `-scene-night.png` (toàn cảnh `?demo=scene`). Test: `tests/rocks.test.ts` (33 test).
+Demo: `?demo=rocks` (nền hồ tạm) và `?demo=scene` (`&phase=day` / `&phase=night`). Test: `tests/rocks.test.ts`.
 
-`createRocks()` trả ba vật thể cùng layer `ROCK` (12), đăng ký theo thứ tự **sỏi → đá → sậy**: sỏi nằm dưới (xa), đá lớn giữa, sậy vẽ sau cùng vì mọc trước bờ đá trong hình. Cả ba `interactive: false` (không nhấn chọn, không nhãn), nhưng sậy vẫn phản ứng theo con trỏ (§Ngả theo con trỏ).
+`createRocks()` trả ba vật thể cùng layer `ROCK` (12), đăng ký theo thứ tự **sỏi → đá → sậy**. Sỏi vẽ dưới; từng viên đá, bóng gốc lau và từng lá lau được sắp chung với cỏ/hoa/cầu theo tọa độ chân tăng dần. Cả ba `interactive: false` (không nhấn chọn, không nhãn), nhưng sậy vẫn phản ứng theo con trỏ (§Ngả theo con trỏ).
 
-**Sửa theo góp ý 25/11** (đối chiếu `B5_ho_da.jpg`): bỏ mặt vát + viền mực (trông như viên đá quý), đá **bo tròn + tông xám**; đá ven hồ **kê đúng mép nước** và có **vệt phản chiếu tối**; lau sậy đổi từ thân tre + bông tròn sang **bụi lá thon nhọn xoè ra**; hồ tạm trong demo vẽ lại theo B5.
+**Đồng bộ với hồ và cầu sau merge `origin/main`:** `LAKE` cập nhật khớp `src/scene/background/lake.ts` — tâm `(1040, 586)`, bán trục `rx 175`, `ry 50`; bỏ các tảng đá lớn (44–80 px) và bốn tảng tiền cảnh tách rời khỏi hồ; thay bằng **5 viên đá nhỏ bo tròn mượt** đồng phong cách với `SHORE_ROCKS` (`lake.ts`) và đá neo cầu (`bridge.ts`), dời hai bụi lau sậy và 16 viên sỏi về đúng mép hồ hiện tại, tránh trùng đá có sẵn, lối đi (#16), hoa (#17) và lá tiền cảnh (#18).
 
-**Sửa tiếp theo góp ý 26/11** (xem toàn cảnh `?demo=scene`): bốn tảng tiền cảnh **dời khỏi vùng hoa cỏ và lối đi** (bản trước đè hoa của #17 và một tảng nằm giữa lối đi #16); đá ven hồ **không còn bị cắt nửa chừng ở mực nước** (bản trước để 25% chìm nên nhìn như lơ lửng) — nay mép dưới trùng mực nước, thêm **đường tiếp đất** và vệt phản chiếu **tối hơn nền** nên đá đọc ra là nằm trên mặt đất.
-
-### Đá lớn (8 tảng)
+### Đá ven hồ (5 viên nhỏ)
 
 | Bộ phận | Hình học | Thuật toán |
 |---|---|---|
-| Thân tảng | Đa giác `ROCK_VERTICES` = 16 đỉnh trên elip nửa rộng `size` × nửa cao `size·ROCK_ASPECT` (0,66), mỗi đỉnh lệch ±`ROCK_WOBBLE` (7%), đáy kẹp phẳng ở `at.y + size·ROCK_ASPECT` | Scanline polygon fill qua `mask()` + `shape()` |
-| Ba tông | Tối ở mép dưới-trái, sáng ở mép trên-phải (thiên `mushroomSpot`), **không viền** | `shape()` với `shade`/`highlight` (#4, #8) |
-| Vệt phản chiếu (4 tảng ven hồ) | Lật thân qua **đường đáy** (= mực nước cục bộ), ép dọc `REFLECT_SQUASH` = 0,45 và thu hẹp ngang `REFLECT_WIDTH` = 0,8; tô hai lớp (cả vệt `REFLECT_ALPHA` = 0,18 + nửa trên gần chân `REFLECT_NEAR_ALPHA` = 0,16) | Cắt đa giác (`clipHorizontal`) + polygon fill |
-| Đường tiếp đất | Elip `shadow` mảnh (alpha 0,6) ngay dưới đáy tảng ven hồ; tảng trên cỏ dùng bóng đổ elip như cũ | Midpoint ellipse + alpha blending |
-| Cỡ | Nửa bề ngang 22–80 px | RNG seed 2001–2008, sinh một lần trong constructor |
+| Thân đá | Đa giác `ROCK_VERTICES` = 18 đỉnh bo tròn mượt trên elip nửa rộng `size` × nửa cao `size·ROCK_ASPECT` (0,6), `ROCK_WOBBLE` = 0, không kẹp đáy phẳng | Scanline polygon fill qua `mask()` + `shape()` |
+| Ba tông + viền | Dùng trực tiếp `stone`, `stoneDark`, `mushroomSpot` và viền `ink` 1,5 px từ palette — đồng bộ với `SHORE_ROCKS` và đá neo cầu | `shape()` với `shade`/`highlight`/`outline` (#4, #8) |
+| Vệt phản chiếu (2 viên bờ sau) | Lật thân qua **đường đáy** (`lakeEdgeY(x)`), ép dọc `REFLECT_SQUASH` = 0,45 và thu hẹp ngang `REFLECT_WIDTH` = 0,8; tô hai lớp (`REFLECT_ALPHA` = 0,18 + nửa trên `REFLECT_NEAR_ALPHA` = 0,16) | Cắt đa giác (`clipHorizontal`) + polygon fill |
+| Bóng chân | Elip `shadow` mảnh dưới đáy viên bờ sau; viên bờ trước dùng bóng đổ elip lệch nhẹ như `SHORE_ROCKS` | Midpoint ellipse + alpha blending |
+| Cỡ & vị trí | Nửa bề ngang 9–14 px: 2 viên bờ sau dưới vòm cầu `x = 1014, 1036` (`shore: true`), 3 viên bờ trước `(944, 631)`, `(1158, 625)`, `(1176, 619)` (`shore: false`) | RNG seed 2001–2005, sinh một lần trong constructor |
 
-**Tông xám trung tính.** Palette chỉ có `stone` (`#d4bfb4`) và `stoneDark` (`#95847e`) — đều ngả hồng-be, nên `stoneTones()` **bỏ bớt độ bão hoà** (`desaturate`: kéo từng kênh về mức xám trung bình, cùng cách `flowers.ts` tăng bão hoà cho cánh hoa): nền `desaturate(stone, 0,4)`, tối `desaturate(stoneDark, 0,45)`, sáng `lerp(nền, desaturate(mushroomSpot, 0,55), 0,5)`. Bản đầu còn pha `pathStone` cho tông sáng — chính màu đường đất làm tảng ngả hồng/be.
+**Vì sao phản chiếu phải tối.** `stoneTones().reflection` pha `lerp(desaturate(stoneDark, 0,5), ink, 0,5)` — tối hơn `waterShallow` và `ground`, nên đọc là bóng/phản chiếu dưới mép nước chứ không phải tảng đá nổi.
 
-**Vì sao vệt phản chiếu phải tối.** Nó được tô `lerp(desaturate(stoneDark, 0,5), ink, 0,5)` — **tối hơn** cả `waterShallow` lẫn `ground`. Bản trước pha sáng hơn nước nên đọc ra như một tảng thứ hai nằm dưới ⇒ "đá bay lơ lửng" (góp ý 26/11). Vì vậy vệt này đọc đúng cả hai nơi: trên mặt nước là phản chiếu, trên cỏ là bóng, và tảng luôn "chạm đất".
+**Đá ngồi đúng bờ hồ.** Hai viên bờ sau lấy tung độ từ `lakeEdgeY(x)` của hồ `(1040, 586; rx 175, ry 50)` nên nằm gọn dưới vòm cầu (`y 505..555`); ba viên bờ trước nằm trên mép cỏ ven hồ, cách xa `SHORE_ROCKS` `(882, 620)` / `(899, 626)`, đá neo cầu `(862..877, 566..569)` / `(1203..1218, 566..569)`, lối đi (#16), hoa (#17) và lá tiền cảnh (#18).
 
-**Đá ngồi ở mép nước.** Bốn tảng ven hồ giữ **hoành độ** `layout.md` (735, 826, 1186, 1136), tung độ suy từ mép elip hồ (`lakeEdgeY(x)`): mép dưới tảng **trùng mực nước** tại `x`, nên đổi `LAKE` thì đá tự canh lại. Không cắt tảng ở mực nước, không tô phần chìm.
-
-**Bốn tảng tiền cảnh dời sang bờ gần** (góp ý 26/11): `(870, 674)` cỡ 42, `(930, 692)` cỡ 24, `(1090, 700)` cỡ 48, `(1210, 684)` cỡ 40. Layout cũ đặt chúng ở `(300,665) (432,660) (495,628) (752,692)` — tức giữa vùng hoa cỏ (#17, chỉ vẽ `x < RESERVED_RIGHT_X = 700`) và một tảng giữa lối đi (#16). Vị trí mới thoả: **không đỉnh nào nằm trong đa giác lối đi**, mọi đỉnh nằm **phải mép phải lối đi**, **trái `x = 700` không còn tảng nào**, không chồng quỹ đạo cá (#21) — cả bốn đúng thế "đá tụ ở bờ hồ" như B5.
-
-**Vì sao cắt đa giác mà không dùng phép toán vùng.** `WorldMask.intersect`/`subtract` quét **cả** framebuffer: đo trên 1920×1080 là ~2,0 ms mỗi phép, còn `mask().polygon()` cho một tảng chỉ ~0,16 ms. Bản dùng phép toán vùng để tách phần chìm/nổi và tô mảng tối mềm tốn **47 ms/khung** cho riêng đá; cắt đa giác còn **1,72 ms** (§Hiệu năng).
+**Vì sao cắt đa giác mà không dùng phép toán vùng.** `WorldMask.intersect`/`subtract` quét **cả** framebuffer (~2,0 ms mỗi phép ở 1920×1080), còn `mask().polygon()` chỉ ~0,16 ms; cắt đa giác bằng `clipHorizontal` giữ chi phí hình học gần bằng 0.
 
 ### Sỏi (16 viên)
 
-- 16 viên chia cho 5 cụm dọc **cung trên** của elip hồ (tâm `(1010,590)`, `rx 300`, `ry 66` — số liệu `layout.md`): mỗi viên lấy góc lệch trong ô của cụm cộng một chút lệch riêng, hệ số bán kính elip 0,72–1,06 nên có viên trong nước nông, có viên trên bờ, và không rải thành lưới.
-- Vị trí nào chồng lên đá lớn (dưới 0,8 lần cỡ tảng) thì bỏ và thử lại **trong cùng ô** — nhờ vậy vẫn đủ 16 viên dù tảng `(1186, 506)` cỡ 80 chắn gần hết một ô (bản đầu giữ góc cụm cố định nên mất một viên, còn 15).
-- Vẽ bằng **midpoint ellipse** đặc, màu xám như đá lớn (pha thêm `pathStone` cho viên sáng), alpha 0,40–0,75 nên màu đất/nước lộ qua.
+- 16 viên chia cho 5 cụm dọc **cung trên** của elip hồ `(1040, 586; rx 175, ry 50)`: hệ số bán kính elip 0,78–1,04 nên nằm gọn trong nước nông hoặc ngay trên viền bờ, kích thước `rx` 2,2–4,6 px.
+- Bỏ vị trí chồng lên `BOULDERS`, `SHORE_ROCKS` và đá neo cầu và thử lại trong cùng ô nên luôn đủ 16 viên không theo lưới.
+- Vẽ bằng **midpoint ellipse** đặc, pha từ `stoneDark` đến `stone` với alpha 0,42–0,72.
 
 ### Lau sậy (2 bụi lá, 19 lá)
 
-- Hai bụi ở bờ trái `(742, 612)` và bờ phải `(1248, 556)` hồ (cách tâm hồ 0,95 lần bán kính ⇒ sát mép nước). Mỗi bụi 9–10 lá.
-- **Lá:** đa giác thon nhọn dọc Bézier bậc 2, 5 mẫu, **dùng chung `bladePolygon` của `grass.ts`** (lớp cỏ #17) để cả hai lớp dùng đúng một quy ước lá: chân lá rộng 7–10 px, thon dần tới **một điểm** ở ngọn, tô `lerp(stem, leaf)` → `lerp(leaf, canopyLight)` và viền `ink` (Bresenham).
-- **Quạt:** lá thứ `i` có hệ số `s ∈ [−1, 1]`; lá ngoài cùng nghiêng `|bend|` 18–28 px và **ngắn hơn** 30% (`height · (1 − 0,3|s|)`), lá giữa gần thẳng ⇒ bụi xoè ra chứ không phải chùm que. Cao 55–100 px.
-- **Lay:** mỗi lá một `Node` đặt tại gốc lá, góc `θ = biên độ·sin(1,15·t + pha)`, biên độ 0,02–0,055 rad, pha riêng. Gốc lá đứng yên, chỉ ngọn đung đưa (test kiểm tra gốc không dời).
-- Bóng gốc: một elip `shadow` alpha thấp cho mỗi bụi.
+- Hai bụi bám sát bờ trái `(866, 594)` (10 lá) và bờ phải `(1194, 604)` (9 lá) của hồ `(1040, 586; rx 175, ry 50)`, tránh `SHORE_ROCKS`, đá neo cầu và lá tiền cảnh.
+- **Lá:** đa giác thon nhọn dọc Bézier bậc 2, 5 mẫu, **dùng chung `bladePolygon` của `grass.ts`** (lớp cỏ #17): chân lá rộng 5–7,5 px, thon dần tới **một điểm** ở ngọn, tô `lerp(stem, leaf)` → `lerp(leaf, canopyLight)` và viền `ink` (Bresenham).
+- **Quạt:** lá thứ `i` có hệ số `s ∈ [−1, 1]`; lá ngoài cùng nghiêng `|bend|` 12–19 px và ngắn hơn 30% (`height · (1 − 0,3|s|)`), cao 40–68 px cho cân đối với hồ nhỏ và trụ cầu 40 px.
+- **Lay:** mỗi lá một `Node` đặt tại gốc lá, góc `θ = biên độ·sin(1,15·t + pha)`, biên độ 0,02–0,055 rad, pha riêng. Gốc lá đứng yên, chỉ ngọn đung đưa.
+- Bóng gốc: một elip `shadow` (`rx = 13, ry = 3,5`) cho mỗi bụi.
 
 ### Ngả theo con trỏ (SPEC #1, cập nhật 25/11: `env.pointer`)
 
@@ -1424,26 +1550,13 @@ Vật không `interactive` phản ứng theo `env.pointer` và phản ứng ph�
 
 - `d` là khoảng cách con trỏ tới gốc lá, `R = 170` px (bán kính ảnh hưởng); `k_hướng = clamp(atan2(Δx, max(1, −Δy)), −1, 1)` là hướng từ gốc lá tới con trỏ, nên bụi sậy **ngả về phía chuột**, gần gốc thì ngả nhiều hơn (`(1 − d/R)²`).
 - Tích phân 2 bước nhỏ mỗi khung, `dt` kẹp vào `[0; 1/30]` nên ổn định với mọi khung hình.
-- Vì `c < 2√k` (thiếu cản), lá vượt qua vị trí cân bằng rồi **dao động tắt dần**; con trỏ ra khỏi bán kính thì `θ*` trở lại đúng lay theo gió. Test đo độ lệch so với lay theo gió: > 0,03 rad ngay sau khi nhả chuột, dưới 0,02 rad sau 5 giây.
+- Vì `c < 2√k` (thiếu cản), lá vượt qua vị trí cân bằng rồi **dao động tắt dần**; con trỏ ra khỏi bán kính thì `θ*` trở lại đúng lay theo gió.
 - Chi phí: 19 lá × 2 bước lặp = 38 phép nhân–cộng mỗi khung, không cấp phát.
 
-### Hiệu năng
+### Kiểm thử (`tests/rocks.test.ts`)
 
-Đo bằng `Renderer` thật ở 1920×1080 (Node, một khung, trừ chi phí `begin()` quét cả framebuffer 2,77 ms): **sỏi 0,07 ms; đá 1,72 ms; sậy 0,39 ms; cả ba 2,39 ms**.
-
-- Đá là phần đắt nhất vì mỗi tảng cần **một mask** (mỗi mask là `Uint8Array` full-frame 2 MB phải xoá lại) và mask nhỏ thì chi phí tỉ lệ hộp bao; thêm một lượt `shape()` 3 tông (~0,4 ms, quét hộp bao).
-- Bản đầu tốn 15,5 ms cho riêng đá: mỗi tảng 3 mask (thân + 2 mặt vát) và hai mask mặt phải `clip` theo mask thân.
-- Bản này còn **3 mask cho tảng ven hồ** (vệt phản chiếu, nửa trên đậm hơn, thân) và **1 mask cho tảng trên cỏ** — 16 mask cho cả 8 tảng, không phép toán vùng nào.
-- Hình học (đa giác, đường đáy, đường cắt, vệt lật) tính bằng số học thuần trên 16 điểm; `draw()` chỉ biến đổi và gọi renderer. Vẫn chờ cache raster của renderer ở #26 để bỏ hẳn mask full-frame.
-
-### Kiểm thử (`tests/rocks.test.ts`, 33 test)
-
-- **Hình học:** 8 tảng — 4 ven hồ đúng hoành độ `layout.md`, 4 tiền cảnh `(870,674) (930,692) (1090,700) (1210,684)`; cỡ 14–85 px, có tảng lớn ≥ 80 và tảng nhỏ ≤ 30; mỗi tảng 16 đỉnh nằm sát elip `size × size·0,66` (lệch ±7%), đáy phẳng, không còn dải đỉnh phụ (không mặt vát); cùng seed ⇒ cùng hình.
-- **Mép nước:** tảng ven hồ có `baseY = lakeEdgeY(x)` đúng 1e-9, **không đỉnh nào chìm dưới mực nước**; tảng trên cỏ có đáy = `at.y + size·ROCK_ASPECT`.
-- **Cắt đa giác:** `clipHorizontal` giữ đúng nửa trên/nửa dưới, thêm hai đỉnh trên đường cắt, và đường cắt ngoài đa giác thì một nửa rỗng.
-- **Tông đá:** nền là `desaturate(stone, 0,4)`, khoảng cách kênh đỏ–lam **thu lại** so với `stone` (⇒ hết ngả hồng/be), ba tông sáng dần `shade < fill < highlight`, mọi tông đổi theo palette ngày/đêm; **vệt phản chiếu tối hơn `fill`, `waterShallow` và `ground`** (⇒ không "bay lơ lửng").
-- **Sỏi:** đủ 16 viên, nằm trong dải bán kính 0,72–1,06 của elip hồ, không đè đá lớn, khoảng cách tới viên gần nhất lệch nhau (không phải lưới).
-- **Sậy:** 2 bụi, 9–10 lá/bụi, lá dài 55–100 px, quạt có lá nghiêng cả hai phía và lá giữa gần thẳng; lá thon nhọn (chân rộng `width`, ngọn là một điểm); lay đúng `biên độ·sin(ωt + φ)`; ngả đúng hướng con trỏ; nhả chuột thì tắt dần và về trạng thái cũ.
-- **`draw()`:** mỗi tảng một lượt tô **3 tông, không viền** (bản đầu viền `ink` 2 px); tảng ven hồ có **hai lớp phản chiếu** (hai alpha khác nhau) + một elip tiếp đất; tảng trên cỏ có elip bóng chân; **không gọi `intersect`/`subtract` trên mask** (giữ chi phí thấp); sậy vẽ mỗi lá một đa giác tô + viền, không còn `line` DDA hay mask bông; toạ độ ngọn lá lệch theo hướng con trỏ.
-- **Pixel thật:** tâm tảng đá đúng tông xám suy từ `stone` của palette đang dùng (`0` pixel mang `stone` gốc ⇒ không ngả hồng/be, và `0` pixel mang màu của palette bên kia); **ngay dưới chân tảng ven hồ có vệt phản chiếu và nó tối hơn nền**, còn quá sâu thì **không** vẽ gì (vệt không tràn ra xa); tảng trên cỏ có bóng chân; pixel viên sỏi/phiến lá khác nhau giữa ngày và đêm ⇒ không hardcode màu.
-- **Ràng buộc bố cục:** 120 điểm trên quỹ đạo elip bơi của cá (#21) đều nằm ngoài mọi tảng đá; không đỉnh nào của tảng tiền cảnh nằm trong đa giác lối đi và **cả bốn tảng đều ở phải mép phải lối đi**; **không tảng nào lấn qua `RESERVED_RIGHT_X` (700)** của vùng hoa cỏ (#17) — test cũng kiểm tra toạ độ cũ `(300,665)` và `(752,692)` đúng là vi phạm hai điều này; `layer` của cả ba vật thể < `BRIDGE` (13) nên đá không đè cầu.
+- **Hình học:** 5 viên đá nhỏ (2 bờ sau `1014, 1036`, 3 bờ trước `(944, 631)`, `(1158, 625)`, `(1176, 619)`), cỡ 8–18 px; mỗi viên 18 đỉnh bo tròn mượt trên elip `size × size·0,6`, không góc cạnh, không kẹp đáy phẳng.
+- **Mép nước & cắt đa giác:** 2 viên bờ sau có `baseY = lakeEdgeY(x)` đúng 1e-9; `clipHorizontal` giữ đúng nửa trên/nửa dưới.
+- **Tông đá:** `stoneTones` dùng trực tiếp `stone`/`stoneDark`/`mushroomSpot`/`ink` từ palette (ngày và đêm khác nhau); `reflection` tối hơn `fill`, `waterShallow` và `ground`.
+- **Sỏi & sậy:** 16 viên sỏi nằm trong dải bán kính 0,7–1,1 của elip hồ `(1040, 586; rx 175, ry 50)`, không đè đá lớn; 2 bụi sậy (9–10 lá/bụi, cao 40–70 px) bám sát bờ hồ, lay theo gió và ngả tắt dần theo con trỏ.
+- **Ràng buộc bố cục & pixel thật:** không chồng lên quỹ đạo bơi trong hồ `(1040, 586; rx 130, ry 30)`, không trùng `SHORE_ROCKS` hay đá neo cầu, không lấn lối đi (#16) và `RESERVED_RIGHT_X` (#17), layer `ROCK` (12) < `BRIDGE` (13).

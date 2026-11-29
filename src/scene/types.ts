@@ -52,6 +52,13 @@ export interface ClickContext {
   ui: UiActions;
 }
 
+/** Một mục vẽ trên mặt phẳng đất kèm điểm neo `y` tiếp đất (painter's algorithm). */
+export interface GroundDrawable {
+  /** Toạ độ `y` world tại điểm chân/rễ/đáy tiếp đất; nhỏ vẽ trước, lớn vẽ sau. */
+  readonly y: number;
+  draw(renderer: Renderer, env: Env): void;
+}
+
 /**
  * Một vật thể trong cảnh.
  *
@@ -75,6 +82,8 @@ export interface SceneObject {
   update?(env: Env): void;
   /** Vẽ vật thể lên framebuffer qua `Renderer` (không dùng API Canvas). */
   draw(r: Renderer, env: Env): void;
+  /** Trả các mục con theo điểm neo `y` tiếp đất để sắp xếp cùng mặt phẳng đất. */
+  groundDrawables?(env: Env): readonly GroundDrawable[];
   /** Đa giác world-space để hit-test; bắt buộc khi `interactive: true`. */
   hitPolygons?(env: Env): readonly Vec2[][];
   /** Xử lý khi vật thể được bấm. */

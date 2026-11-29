@@ -27,7 +27,7 @@ import { createRng } from '../../core/rng.ts';
 import { vec2, type Vec2 } from '../../core/vec2.ts';
 import { bladePolygon, type Blade } from '../foreground/grass.ts';
 import { Layer } from '../layers.ts';
-import type { Env, SceneObject } from '../types.ts';
+import type { Env, GroundDrawable, SceneObject } from '../types.ts';
 
 /** Tần số góc của lay theo gió (rad/s). */
 export const REED_SWAY_SPEED = 1.15;
@@ -60,16 +60,16 @@ export interface ReedCluster {
   readonly blades: readonly ReedBlade[];
 }
 
-/** Vị trí và số lá của hai bụi: bờ trái và bờ phải hồ. */
+/** Vị trí và số lá của hai bụi: bám sát bờ trái và bờ phải hồ `(1040, 586; rx 175, ry 50)`. */
 export const REED_CLUSTERS: readonly { readonly base: Vec2; readonly count: number; readonly seed: number }[] = [
-  { base: vec2(742, 612), count: 10, seed: 2101 },
-  { base: vec2(1248, 556), count: 9, seed: 2102 },
+  { base: vec2(866, 594), count: 10, seed: 2101 },
+  { base: vec2(1194, 604), count: 9, seed: 2102 },
 ];
 
 /**
- * Sinh hai bụi sậy từ seed: lá cao 45–85 px xoè thành quạt (lá ngoài nghiêng và
- * ngắn hơn lá giữa), chân lá rộng 6–9 px thon dần tới ngọn nhọn, màu lệch nhau
- * để bụi không thành một khối phẳng.
+ * Sinh hai bụi sậy từ seed: lá cao 40–68 px xoè thành quạt (lá ngoài nghiêng và
+ * ngắn hơn lá giữa), chân lá rộng 5–7,5 px thon dần tới ngọn nhọn, màu lệch
+ * nhau để bụi cân đối với hồ nhỏ và cầu gỗ.
  */
 export function generateClusters(
   specs: readonly { readonly base: Vec2; readonly count: number; readonly seed: number }[] = REED_CLUSTERS,
@@ -81,13 +81,13 @@ export function generateClusters(
     for (let i = 0; i < spec.count; i++) {
       // s ∈ [−1, 1]: lá ngoài cùng của quạt
       const s = spec.count === 1 ? 0 : (i / (spec.count - 1)) * 2 - 1;
-      const height = range(0.85, 1) * 100 * (1 - 0.3 * Math.abs(s));
+      const height = range(0.85, 1) * 68 * (1 - 0.3 * Math.abs(s));
       const blade: ReedBlade = {
         root: vec2(0, 0),
-        base: vec2(spec.base.x + range(-11, 11), spec.base.y + range(-7, 7)),
+        base: vec2(spec.base.x + range(-7, 7), spec.base.y + range(-4, 4)),
         height,
-        bend: s * range(18, 28) + range(-5, 5),
-        width: range(7, 10),
+        bend: s * range(12, 19) + range(-3, 3),
+        width: range(5, 7.5),
         tone: range(0, 1),
         phase: range(0, Math.PI * 2),
         sway: range(0.02, 0.055),
@@ -100,7 +100,7 @@ export function generateClusters(
   });
 }
 
-/** Hai bụi lau sậy ở bờ hồ (layer `ROCK`, vẽ sau đá và sỏi trong cùng module). */
+/** Hai bụi lau sậy ở bờ hồ (layer `ROCK`, depth-sort theo gốc từng lá). */
 export class Reeds implements SceneObject {
   readonly id = 'reeds';
   readonly name = 'Lau sậy';
@@ -118,6 +118,9 @@ export class Reeds implements SceneObject {
   readonly clusters: readonly ReedCluster[];
   /** Mọi lá của cả hai bụi, đã sắp theo độ sâu. */
   readonly blades: readonly ReedBlade[];
+  /** Các bóng gốc và lá được sắp cùng mặt phẳng đất theo tọa độ chân. */
+  private readonly drawables: readonly GroundDrawable[];
+  private readonly clusterBladeIndices: readonly (readonly number[])[];
   /** Node của từng lá (quay quanh gốc lá). */
   readonly nodes: readonly Node[];
   /** Đa giác lá cục bộ (cùng thứ tự với `blades`). */
@@ -129,6 +132,12 @@ export class Reeds implements SceneObject {
   constructor(specs = REED_CLUSTERS) {
     this.clusters = generateClusters(specs);
     this.blades = this.clusters.flatMap((c) => c.blades);
+    let bladeOffset = 0;
+    this.clusterBladeIndices = this.clusters.map((cluster) => {
+      const indices = cluster.blades.map((_, i) => bladeOffset + i);
+      bladeOffset += cluster.blades.length;
+      return indices;
+    });
     this.nodes = this.blades.map((blade) => {
       const node = new Node();
       node.transform.x = blade.base.x;
@@ -138,6 +147,24 @@ export class Reeds implements SceneObject {
     this.polys = this.blades.map((blade) => bladePolygon(blade, BLADE_SAMPLES));
     this.angles = this.blades.map(() => 0);
     this.velocities = this.blades.map(() => 0);
+    this.drawables = this.clusters.flatMap((_, clusterIndex) => {
+      const indices = this.clusterBladeIndices[clusterIndex];
+      const firstRootY = Math.min(...indices.map((i) => this.blades[i].base.y));
+      return [
+        {
+          y: firstRootY - 0.01,
+          draw: (r: Renderer, env: Env) => this.drawClusterShadow(r, env, clusterIndex),
+        },
+        ...indices.map((index): GroundDrawable => ({
+          y: this.blades[index].base.y,
+          draw: (r, env) => this.drawBlade(r, env, index),
+        })),
+      ];
+    });
+  }
+
+  groundDrawables(): readonly GroundDrawable[] {
+    return this.drawables;
   }
 
   /** Góc nghiêng hiện tại của lá `i` (rad) — dùng cho test và debug. */
@@ -180,18 +207,22 @@ export class Reeds implements SceneObject {
 
   draw(r: Renderer, env: Env): void {
     this.update(env);
+    for (let i = 0; i < this.clusters.length; i++) this.drawClusterShadow(r, env, i);
+    for (let i = 0; i < this.blades.length; i++) this.drawBlade(r, env, i);
+  }
+
+  private drawClusterShadow(r: Renderer, env: Env, clusterIndex: number): void {
+    const cluster = this.clusters[clusterIndex];
+    r.ellipse(cluster.base.x, cluster.base.y + 1, 13, 3.5, env.palette.shadow, true);
+  }
+
+  private drawBlade(r: Renderer, env: Env, index: number): void {
     const p = env.palette;
-    // Bóng gốc bụi: elip alpha thấp, giúp bụi "cắm" xuống đất/nước.
-    for (const cluster of this.clusters) {
-      r.ellipse(cluster.base.x, cluster.base.y + 1, 17, 4, p.shadow, true);
-    }
+    const matrix = this.nodes[index].worldMatrix();
+    const points = this.polys[index].map((v) => mat3Apply(matrix, v));
     const lo = lerpColor(p.stem, p.leaf, 0.35);
     const hi = lerpColor(p.leaf, p.canopyLight, 0.5);
-    for (let i = 0; i < this.blades.length; i++) {
-      const matrix = this.nodes[i].worldMatrix();
-      const points = this.polys[i].map((v) => mat3Apply(matrix, v));
-      r.polygon(points, lerpColor(lo, hi, this.blades[i].tone), true);
-      r.polygon(points, p.ink, false);
-    }
+    r.polygon(points, lerpColor(lo, hi, this.blades[index].tone), true);
+    r.polygon(points, p.ink, false);
   }
 }

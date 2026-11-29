@@ -101,24 +101,24 @@ function pathEdges(y: number): { left: number; right: number } | null {
 const SHORE = BOULDERS.filter((b) => b.shore);
 const FOREGROUND = BOULDERS.filter((b) => !b.shore);
 
-describe('hình học đá theo layout.md', () => {
-  it('đủ 8 tảng: 4 ven hồ đúng hoành độ layout, 4 tiền cảnh', () => {
-    expect(BOULDERS).toHaveLength(8);
-    expect(SHORE.map((b) => b.at.x)).toEqual([735, 826, 1186, 1136]);
-    expect(FOREGROUND.map((b) => b.at.x)).toEqual([870, 930, 1090, 1210]);
-    expect(FOREGROUND.map((b) => b.at.y)).toEqual([674, 692, 700, 684]);
+describe('hình học đá ven hồ', () => {
+  it('đủ 5 viên đá nhỏ: 2 bờ sau dưới vòm cầu, 3 bờ trước ven hồ', () => {
+    expect(BOULDERS).toHaveLength(5);
+    expect(SHORE.map((b) => b.at.x)).toEqual([1014, 1036]);
+    expect(FOREGROUND.map((b) => b.at.x)).toEqual([944, 1158, 1176]);
+    expect(FOREGROUND.map((b) => b.at.y)).toEqual([631, 625, 619]);
   });
 
-  it('cỡ mỗi tảng trong 14–85 px, có cả tảng lớn và tảng nhỏ', () => {
+  it('cỡ mỗi viên gọn gàng trong 8–18 px, đồng bộ với đá nhỏ ven hồ và neo cầu', () => {
     for (const b of BOULDERS) {
-      expect(b.size).toBeGreaterThanOrEqual(14);
-      expect(b.size).toBeLessThanOrEqual(85);
+      expect(b.size).toBeGreaterThanOrEqual(8);
+      expect(b.size).toBeLessThanOrEqual(18);
     }
-    expect(Math.min(...BOULDERS.map((b) => b.size))).toBeLessThanOrEqual(30);
-    expect(Math.max(...BOULDERS.map((b) => b.size))).toBeGreaterThanOrEqual(80);
+    expect(Math.min(...BOULDERS.map((b) => b.size))).toBeLessThanOrEqual(10);
+    expect(Math.max(...BOULDERS.map((b) => b.size))).toBeGreaterThanOrEqual(13);
   });
 
-  it('mỗi tảng là đa giác bo tròn nhiều đỉnh, đáy phẳng ở at.y + cỡ·ROCK_ASPECT', () => {
+  it('mỗi viên là đa giác bo tròn mượt nhiều đỉnh, không góc cạnh và không kẹp đáy phẳng', () => {
     for (const spec of BOULDERS) {
       const shape = boulderShape(spec);
       expect(shape.outline).toHaveLength(ROCK_VERTICES);
@@ -131,11 +131,10 @@ describe('hình học đá theo layout.md', () => {
         expect(t).toBeGreaterThanOrEqual(1 - ROCK_WOBBLE - 1e-9);
         expect(t).toBeLessThanOrEqual(1 + ROCK_WOBBLE + 1e-9);
       }
-      // Không có đỉnh nào lồi ra ngoài ±1,1 lần cỡ (đá không nhọn)
+      // Không có đỉnh nào lồi ra ngoài ±1,1 lần cỡ (đá bo mềm, không nhọn)
       const b = bbox(shape.outline);
       expect(b.x1 - b.x0).toBeGreaterThanOrEqual(1.5 * spec.size);
       expect(b.x1 - b.x0).toBeLessThanOrEqual(2 * spec.size * (1 + ROCK_WOBBLE) + 1e-6);
-      // Đáy phẳng: không đỉnh nào thấp hơn đường đáy
       expect(shape.baseY).toBeCloseTo(spec.at.y + halfHeight, 9);
       expect(Math.max(...shape.outline.map((p) => p.y))).toBeLessThanOrEqual(shape.baseY + 1e-9);
       expect(shape.outline.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true);
@@ -194,22 +193,22 @@ describe('hình học đá theo layout.md', () => {
 });
 
 describe('tông đá', () => {
-  it('xám trung tính: bỏ bớt độ bão hoà của `stone`, không ngả hồng/be', () => {
+  it('dùng trực tiếp stone/stoneDark/mushroomSpot/ink từ palette, đồng bộ với SHORE_ROCKS và đá neo cầu', () => {
     const day = stoneTones(DAY);
-    expect(day.fill).toBe(desaturate(DAY.stone, 0.4));
-    expect(day.fill).not.toBe(DAY.stone);
-    // Khoảng cách kênh đỏ–lam thu lại ⇒ bớt ngả hồng/be
-    const spread = (c: number): number => ((c >>> 24) & 0xff) - ((c >>> 8) & 0xff);
-    expect(Math.abs(spread(day.fill))).toBeLessThan(Math.abs(spread(DAY.stone)));
+    expect(day.fill).toBe(DAY.stone);
+    expect(day.shade).toBe(DAY.stoneDark);
+    expect(day.highlight).toBe(DAY.mushroomSpot);
+    expect(day.outline).toBe(DAY.ink);
     // Ba tông xếp đúng thứ tự sáng dần: shade < fill < highlight
     const lum = (c: number): number => (((c >>> 24) & 0xff) + ((c >>> 16) & 0xff) + ((c >>> 8) & 0xff)) / 3;
     expect(lum(day.shade)).toBeLessThan(lum(day.fill));
     expect(lum(day.highlight)).toBeGreaterThan(lum(day.fill));
     // Mọi tông đều suy từ palette: đổi palette ⇒ đổi tông, không hardcode
     const night = stoneTones(NIGHT);
-    for (const key of ['fill', 'shade', 'highlight', 'reflection'] as const) {
+    for (const key of ['fill', 'shade', 'highlight', 'outline', 'reflection'] as const) {
       expect(night[key]).not.toBe(day[key]);
     }
+    expect(desaturate(DAY.stone, 0.4)).not.toBe(DAY.stone);
   });
 });
 
@@ -254,7 +253,7 @@ describe('sỏi', () => {
 });
 
 describe('lau sậy (bụi lá)', () => {
-  it('2 bụi ở bờ trái/phải hồ, 9–10 lá dài 55–100 px xoè thành quạt', () => {
+  it('2 bụi ở bờ trái/phải hồ, 9–10 lá dài 40–70 px xoè thành quạt', () => {
     expect(REED_CLUSTERS).toHaveLength(2);
     const clusters = new Reeds().clusters;
     expect(clusters).toHaveLength(2);
@@ -265,9 +264,9 @@ describe('lau sậy (bụi lá)', () => {
       expect(cluster.blades.length).toBeGreaterThanOrEqual(9);
       expect(cluster.blades.length).toBeLessThanOrEqual(10);
       for (const blade of cluster.blades) {
-        expect(blade.height).toBeGreaterThanOrEqual(55);
-        expect(blade.height).toBeLessThanOrEqual(100);
-        expect(blade.width).toBeGreaterThanOrEqual(6);
+        expect(blade.height).toBeGreaterThanOrEqual(40);
+        expect(blade.height).toBeLessThanOrEqual(70);
+        expect(blade.width).toBeGreaterThanOrEqual(5);
       }
       // Quạt: lá ngoài cùng nghiêng ra xa, lá giữa gần như thẳng
       const bends = cluster.blades.map((b) => b.bend);
@@ -399,30 +398,31 @@ describe('draw()', () => {
     polyline: () => { ops.push('polyline'); },
   } as unknown as Renderer);
 
-  it('đá: tô 3 tông, không viền `ink`; tảng ven hồ có vệt phản chiếu + đường tiếp đất', () => {
+  it('đá: tô 3 tông + viền `ink` mảnh; tảng bờ sau có vệt phản chiếu + đường tiếp đất', () => {
     for (const palette of [DAY, NIGHT]) {
       const tone = stoneTones(palette);
       const styles: Record<string, unknown>[] = [];
       const ops: string[] = [];
       new Boulders().draw(recorder(styles, ops), makeEnv(palette));
-      // Không tảng nào có viền mực: bản đầu viền `ink` dày làm đá như viên đá quý
-      for (const style of styles) expect(style.outline).toBeUndefined();
-      // Mỗi tảng một lượt tô thân 3 tông, rồi một lượt mảng tối mềm
+      // Mỗi viên đá một lượt tô thân 3 tông + viền `ink` 1.5 px (đồng bộ với SHORE_ROCKS/cầu)
       const filled = styles.filter((s) => s.fill === tone.fill);
       expect(filled).toHaveLength(BOULDERS.length);
       for (const style of filled) {
         expect(style.shade).toBe(tone.shade);
         expect(style.highlight).toBe(tone.highlight);
+        expect(style.outline).toBe(tone.outline);
+        expect(style.outlineWidth).toBe(1.5);
       }
-      // Ven hồ: hai lớp phản chiếu (cả vệt mờ + phần gần chân đậm hơn)
+      // Ven hồ (bờ sau): hai lớp phản chiếu không viền
       const reflections = styles.filter((s) => (s.fill as number) >>> 8 === tone.reflection >>> 8);
       expect(reflections).toHaveLength(2 * SHORE.length);
+      for (const style of reflections) expect(style.outline).toBeUndefined();
       const alphas = new Set(reflections.map((s) => (s.fill as number) & 0xff));
       expect(alphas).toEqual(new Set([
         withAlpha(tone.reflection, REFLECT_ALPHA) & 0xff,
         withAlpha(tone.reflection, REFLECT_NEAR_ALPHA) & 0xff,
       ]));
-      // Mỗi tảng một elip: bóng chân (trên cỏ) hoặc đường tiếp đất (ven hồ)
+      // Mỗi viên một elip: bóng chân (bờ trước) hoặc đường tiếp đất (bờ sau)
       expect(ops.filter((o) => o === 'ellipse')).toHaveLength(BOULDERS.length);
       // Không còn đa giác phụ bị cắt trong thân (mặt vát của bản đầu)
       expect(ops.filter((o) => o === 'clip')).toHaveLength(0);
@@ -430,6 +430,22 @@ describe('draw()', () => {
       // nước bằng cắt đa giác hình học
       expect(ops.filter((o) => o === 'set-op')).toHaveLength(0);
     }
+  });
+
+  it('groundDrawables trả từng viên đá riêng với y = baseY, giữ draw() fallback', () => {
+    const boulders = new Boulders();
+    const drawables = boulders.groundDrawables();
+    expect(drawables).toHaveLength(BOULDERS.length);
+    drawables.forEach((item, i) => {
+      expect(item.y).toBe(boulders.shapes[i].baseY);
+    });
+
+    const singleStyles: Record<string, unknown>[] = [];
+    const singleOps: string[] = [];
+    drawables[0].draw(recorder(singleStyles, singleOps), makeEnv(DAY));
+    // Viên đầu là bờ sau: 2 lớp phản chiếu + 1 thân đá, 1 elip đường tiếp đất
+    expect(singleStyles.filter((s) => s.fill === stoneTones(DAY).fill)).toHaveLength(1);
+    expect(singleOps.filter((o) => o === 'ellipse')).toHaveLength(1);
   });
 
   it('phản chiếu lật qua đường đáy và ngắn hơn thân: vệt nằm dưới chân đá', () => {
@@ -543,19 +559,17 @@ describe('renderer thật: pixel theo palette ngày/đêm', () => {
   };
   const big = BOULDERS.reduce((a, b) => (b.size > a.size ? b : a));
 
-  it('đá tô tông xám suy từ `stone`/`stoneDark` của palette đang dùng, không hardcode', () => {
+  it('đá tô tông `stone`/`stoneDark` suy từ palette đang dùng, không hardcode', () => {
     const area = screenBox(bbox(boulderShape(big).outline));
     const day = render(DAY, (r, env) => new Boulders().draw(r, env));
     const dayTone = stoneTones(DAY);
-    expect(countColor(day, dayTone.fill, area)).toBeGreaterThan(300);
-    expect(countColor(day, dayTone.shade, area)).toBeGreaterThan(10);
+    expect(countColor(day, dayTone.fill, area)).toBeGreaterThan(100);
+    expect(countColor(day, dayTone.shade, area)).toBeGreaterThan(5);
     // Màu của palette bên kia không xuất hiện
     expect(countColor(day, NIGHT.stone, area)).toBe(0);
-    // Đá không ngả hồng/be: tông nền xám hơn màu `stone` gốc
-    expect(countColor(day, DAY.stone, area)).toBe(0);
 
     const night = render(NIGHT, (r, env) => new Boulders().draw(r, env));
-    expect(countColor(night, stoneTones(NIGHT).fill, area)).toBeGreaterThan(300);
+    expect(countColor(night, stoneTones(NIGHT).fill, area)).toBeGreaterThan(100);
     expect(countColor(night, DAY.stone, area)).toBe(0);
     expect(night.data).not.toEqual(day.data);
   });
@@ -579,7 +593,7 @@ describe('renderer thật: pixel theo palette ngày/đêm', () => {
     const fb = render(DAY, (r, env) => new Boulders().draw(r, env));
     const grass = FOREGROUND[0];
     const shape = boulderShape(grass);
-    const shadow = pixel(fb, vec2(grass.at.x, shape.baseY + 3));
+    const shadow = pixel(fb, vec2(grass.at.x + 2, shape.baseY + 1));
     expect(shadow).not.toBe(DAY.skyBottom);
   });
 
@@ -609,19 +623,36 @@ describe('renderer thật: pixel theo palette ngày/đêm', () => {
 });
 
 describe('ràng buộc bố cục', () => {
-  it('đá không che cá bơi: không tảng nào chồng lên quỹ đạo elip của cá', () => {
-    // Cá bơi theo elip tâm (1010, 600), rx 220, ry 36 (layout.md, #21)
+  it('đá không che cá bơi: không viên nào chồng lên quỹ đạo elip trong hồ (1040, 586)', () => {
+    // Quỹ đạo bơi trong lòng hồ hiện tại (tâm 1040, 586; rx 130, ry 30)
     const shapes = BOULDERS.map(boulderShape);
     for (let i = 0; i < 120; i++) {
       const a = (i / 120) * Math.PI * 2;
-      const p = vec2(1010 + Math.cos(a) * 220, 600 + Math.sin(a) * 36);
+      const p = vec2(LAKE.cx + Math.cos(a) * 130, LAKE.cy + Math.sin(a) * 30);
       for (let k = 0; k < shapes.length; k++) {
-        expect(inside(p, shapes[k].outline), `tảng ${BOULDERS[k].at.x},${BOULDERS[k].at.y}`).toBe(false);
+        expect(inside(p, shapes[k].outline), `viên đá ${BOULDERS[k].at.x},${BOULDERS[k].at.y}`).toBe(false);
       }
     }
   });
 
-  it('đá tiền cảnh không lấn lối đi (#16): cả bốn tảng nằm phải mép phải lối đi', () => {
+  it('đá và sậy không trùng SHORE_ROCKS (lake.ts) hay đá neo cầu (bridge.ts)', () => {
+    const existing = [
+      vec2(882, 620), vec2(899, 626),
+      vec2(862, 566), vec2(877, 569), vec2(1218, 566), vec2(1203, 569),
+    ];
+    for (const b of BOULDERS) {
+      for (const e of existing) {
+        expect(Math.hypot(b.at.x - e.x, b.at.y - e.y)).toBeGreaterThanOrEqual(b.size + 14);
+      }
+    }
+    for (const c of REED_CLUSTERS) {
+      for (const e of existing) {
+        expect(Math.hypot(c.base.x - e.x, c.base.y - e.y)).toBeGreaterThanOrEqual(24);
+      }
+    }
+  });
+
+  it('đá bờ trước không lấn lối đi (#16): các viên đều nằm phải mép phải lối đi', () => {
     const path = pathPolygon();
     for (const spec of FOREGROUND) {
       const shape = boulderShape(spec);

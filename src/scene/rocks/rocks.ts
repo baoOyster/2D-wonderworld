@@ -1,24 +1,21 @@
 /**
- * Đá lớn ven hồ và sỏi (#20).
+ * Đá ven hồ và sỏi (#20).
  *
  * Thuật toán dùng:
- * - **Scanline polygon fill**: mỗi tảng là đa giác 16 đỉnh bo tròn (bán kính mỗi
- *   đỉnh lệch ±7% quanh elip nửa rộng `size` × nửa cao `size·ROCK_ASPECT`), sinh
- *   một lần bằng RNG có seed (không `Math.random` trong `draw`).
- * - **Gộp khối + tô 3 tông**: cả tảng vào một `Mask`, tô `stone`, tông tối
- *   `stoneDark` ở mép dưới-trái, tông sáng ở mép trên-phải theo hướng sáng
- *   trên-phải của `docs/style-guide.md`. Đá **không viền `ink`**: viền dày biến
- *   tảng thành viên đá quý (góp ý 25/11, và "tránh viền đen dày" trong issue #20).
- * - **Đá ở mép nước**: mép dưới tảng đặt đúng mực nước tại hoành độ của nó; không
- *   cắt tảng ở mực nước (bản trước để 25% chìm dưới nước nên trông lơ lửng).
- * - **Phản chiếu**: lật thân qua đường đáy rồi ép dọc, tô **tối hơn** nền và mờ
- *   dần theo chiều sâu — vệt phản chiếu dưới chân tảng như ảnh mẫu `B5_ho_da.jpg`.
- * - **Midpoint ellipse + alpha blending**: bóng đổ dưới chân tảng trên cỏ, và 16
- *   viên sỏi elip alpha nhẹ.
+ * - **Scanline polygon fill**: mỗi viên đá là đa giác 18 đỉnh bo tròn mượt theo
+ *   elip nửa rộng `size` × nửa cao `size·ROCK_ASPECT`, không cắt đáy phẳng và
+ *   không góc cạnh, đồng bộ với `SHORE_ROCKS` (`lake.ts`) và đá neo cầu (`bridge.ts`).
+ * - **Gộp khối + tô 3 tông + viền `ink`**: cả viên vào một `Mask`, tô `stone`,
+ *   tông tối `stoneDark`, tông sáng `mushroomSpot`, viền `ink` 1.5 px.
+ * - **Đá ở mép nước**: mép dưới viên bờ sau đặt đúng mực nước tại hoành độ
+ *   của nó (`lakeEdgeY`); viên bờ trước ngồi trên cỏ ven bờ.
+ * - **Phản chiếu**: lật thân qua đường đáy rồi ép dọc, tô tối hơn nền và mờ
+ *   dần theo chiều sâu dưới chân đá bờ sau.
+ * - **Midpoint ellipse + alpha blending**: bóng đổ dưới chân đá và 16 viên sỏi
+ *   nhỏ dọc cung hồ.
  *
- * Toạ độ world 1280×720. Bốn tảng ven hồ lấy hoành độ theo `docs/reference/layout.md`
- * nhưng **tung độ suy từ mép elip hồ** (`lakeEdgeY`) để đá luôn nằm ở mép nước dù
- * hồ đổi cỡ; bốn tảng tiền cảnh giữ nguyên toạ độ layout.
+ * Toạ độ world 1280×720, đồng bộ với `LAKE` trong `src/scene/background/lake.ts`
+ * (tâm 1040, 586; rx 175, ry 50).
  */
 import { lerpColor, pack, unpack, withAlpha, type RGBA } from '../../core/color.ts';
 import type { Palette } from '../../core/palette.ts';
@@ -26,19 +23,19 @@ import type { Renderer, ShapeStyle } from '../../core/renderer-types.ts';
 import { createRng } from '../../core/rng.ts';
 import { vec2, type Vec2 } from '../../core/vec2.ts';
 import { Layer } from '../layers.ts';
-import type { Env, SceneObject } from '../types.ts';
+import type { Env, GroundDrawable, SceneObject } from '../types.ts';
 
-/** Hồ nước theo `layout.md`; hồ và gợn sóng do #13 vẽ, đá chỉ cần biết mép hồ. */
-export const LAKE = { cx: 1010, cy: 590, rx: 300, ry: 66 } as const;
+/** Hồ nước khớp `src/scene/background/lake.ts` (CX 1040, CY 586, RX 175, RY 50). */
+export const LAKE = { cx: 1040, cy: 586, rx: 175, ry: 50 } as const;
 
-/** Nửa cao / nửa rộng của tảng: đá bẹt và bo tròn, không phải khối đa diện. */
-export const ROCK_ASPECT = 0.66;
+/** Nửa cao / nửa rộng của viên đá: bo tròn tự nhiên như đá neo cầu và `SHORE_ROCKS`. */
+export const ROCK_ASPECT = 0.6;
 
-/** Số đỉnh của viền bo tròn (đủ nhiều để thấy mềm, đủ ít để còn "vẽ tay"). */
-export const ROCK_VERTICES = 16;
+/** Số đỉnh của đường biên elip bo tròn mượt (không góc cạnh). */
+export const ROCK_VERTICES = 18;
 
-/** Bán kính mỗi đỉnh lệch ngẫu nhiên ±7% quanh elip. */
-export const ROCK_WOBBLE = 0.07;
+/** Độ lệch đỉnh quanh elip (0 = elip bo mềm tuyệt đối, không lồi lõm góc cạnh). */
+export const ROCK_WOBBLE = 0;
 
 /** Vệt phản chiếu: hệ số ép dọc, hệ số thu hẹp ngang so với thân, alpha. */
 export const REFLECT_SQUASH = 0.45;
@@ -79,23 +76,27 @@ function shoreRock(x: number, size: number, seed: number): BoulderSpec {
 }
 
 /**
- * 8 tảng đá của issue #20. Thứ tự: 4 tảng ven hồ (trái sang phải) rồi 4 tảng
- * tiền cảnh trên bờ gần, để vẽ theo thứ tự này (xa trước, gần sau).
- *
- * Bốn tảng tiền cảnh **dời khỏi vùng hoa cỏ và lối đi** (góp ý 25/11): layout cũ
- * đặt chúng ở `x = 300...752`, tức giữa vùng hoa cỏ (#17) và một tảng nằm giữa lối
- * đi (#16). Nay cả bốn ở bờ gần hồ, `x ≥ 700` (ngoài `RESERVED_RIGHT_X` của lớp
- * hoa cỏ) và nằm phải mép phải lối đi — đúng thế "đá tụ ở bờ hồ" như B5.
+ * 5 viên đá nhỏ ven hồ (#20), đặt đúng dọc bờ hồ `(1040, 586; rx 175, ry 50)`:
+ * - 2 viên bờ sau dưới vòm cầu (`shore: true`, có phản chiếu nhẹ dưới mép nước).
+ * - 3 viên bờ trước ở mép cỏ ven hồ (`shore: false`), tránh `SHORE_ROCKS` của
+ *   `lake.ts`, đá neo cầu của `bridge.ts`, lá tiền cảnh, lối đi và vùng hoa.
  */
 export const BOULDERS: readonly BoulderSpec[] = [
-  shoreRock(735, 62, 2001),
-  shoreRock(826, 44, 2002),
-  shoreRock(1186, 80, 2003),
-  shoreRock(1136, 52, 2004),
-  { at: vec2(870, 674), size: 42, seed: 2005, shore: false },
-  { at: vec2(930, 692), size: 24, seed: 2006, shore: false },
-  { at: vec2(1090, 700), size: 48, seed: 2007, shore: false },
-  { at: vec2(1210, 684), size: 40, seed: 2008, shore: false },
+  shoreRock(1014, 13, 2001),
+  shoreRock(1036, 9, 2002),
+  { at: vec2(944, 631), size: 14, seed: 2003, shore: false },
+  { at: vec2(1158, 625), size: 14, seed: 2004, shore: false },
+  { at: vec2(1176, 619), size: 10, seed: 2005, shore: false },
+];
+
+/** Vị trí đá đã có sẵn từ `lake.ts` (`SHORE_ROCKS`) và `bridge.ts` (`anchorStones`) để sỏi không đè lên. */
+const EXISTING_LAKE_STONES: readonly { readonly x: number; readonly y: number; readonly r: number }[] = [
+  { x: 882, y: 620, r: 16 },
+  { x: 899, y: 626, r: 12 },
+  { x: 862, y: 566, r: 16 },
+  { x: 877, y: 569, r: 12 },
+  { x: 1218, y: 566, r: 16 },
+  { x: 1203, y: 569, r: 12 },
 ];
 
 /** Hình một tảng: biên ngoài bo tròn và đường đáy. */
@@ -121,7 +122,7 @@ export function desaturate(c: RGBA, keep: number): RGBA {
   return pack(f(r), f(g), f(b), a);
 }
 
-/** Bốn tông đá suy ra từ palette; không hardcode màu cảnh. */
+/** Bốn tông đá + màu viền suy ra từ palette; đồng bộ với `SHORE_ROCKS` và đá neo cầu. */
 export interface StoneTones {
   /** Màu nền thân đá. */
   readonly fill: RGBA;
@@ -129,30 +130,26 @@ export interface StoneTones {
   readonly shade: RGBA;
   /** Tông sáng ở mép trên-phải. */
   readonly highlight: RGBA;
+  /** Viền mảnh quanh viên đá. */
+  readonly outline: RGBA;
   /** Màu vệt phản chiếu, **tối hơn** mặt nước (vẽ với `REFLECT_ALPHA`). */
   readonly reflection: RGBA;
 }
 
-/** Tông đá suy ra từ palette; không hardcode màu cảnh. */
+/** Tông đá suy ra từ palette; khớp trực tiếp với `SHORE_ROCKS` (`lake.ts`) và đá neo cầu (`bridge.ts`). */
 export function stoneTones(p: Palette): StoneTones {
-  const fill = desaturate(p.stone, 0.4);
   return {
-    fill,
-    shade: desaturate(p.stoneDark, 0.45),
-    // Tông sáng: xám nhạt hơn ở mép trên-phải; không pha `pathStone` (màu đường
-    // đất làm tảng ngả hồng/be — góp ý 25/11).
-    highlight: lerpColor(fill, desaturate(p.mushroomSpot, 0.55), 0.5),
-    // Vệt phản chiếu **tối hơn** nền (nước hoặc cỏ). Bản trước pha sáng hơn nước
-    // nên đọc ra như một tảng thứ hai nằm dưới => "đá bay lơ lửng" (góp ý 25/11).
+    fill: p.stone,
+    shade: p.stoneDark,
+    highlight: p.mushroomSpot,
+    outline: p.ink,
     reflection: lerpColor(desaturate(p.stoneDark, 0.5), p.ink, 0.5),
   };
 }
 
 /**
- * Hình một tảng đá: đa giác `ROCK_VERTICES` đỉnh trên elip nửa rộng `size` × nửa
- * cao `size·ROCK_ASPECT`, mỗi đỉnh lệch ngẫu nhiên ±`ROCK_WOBBLE` theo seed, đáy
- * kẹp phẳng ở `baseY` để tảng "ngồi" trên mặt phẳng. Không có mặt vát: khối đọc
- * ra bằng ba tông mềm của `shape()`.
+ * Hình một viên đá: đa giác `ROCK_VERTICES` đỉnh bo tròn mượt trên elip nửa rộng
+ * `size` × nửa cao `size·ROCK_ASPECT`, không cắt đáy phẳng và không góc cạnh.
  */
 export function boulderShape(spec: BoulderSpec): BoulderShape {
   const rnd = createRng(spec.seed);
@@ -169,7 +166,6 @@ export function boulderShape(spec: BoulderSpec): BoulderShape {
     ));
   }
   const baseY = spec.at.y + halfHeight;
-  for (const p of outline) if (p.y > baseY) p.y = baseY;
   return { outline, size: spec.size, baseY, shore: spec.shore };
 }
 
@@ -195,12 +191,18 @@ export function clipHorizontal(points: readonly Vec2[], line: number, keepAbove:
   return out;
 }
 
-/** Kiểu tô một tảng đá: 3 tông mềm, không viền (xem góp ý 25/11 trong `docs/algorithms.md`). */
+/** Kiểu tô một viên đá: 3 tông mềm + viền `ink` 1.5 px đồng bộ với đá neo cầu và `SHORE_ROCKS`. */
 export function stoneStyle(tone: StoneTones): ShapeStyle {
-  return { fill: tone.fill, shade: tone.shade, highlight: tone.highlight };
+  return {
+    fill: tone.fill,
+    shade: tone.shade,
+    highlight: tone.highlight,
+    outline: tone.outline,
+    outlineWidth: 1.5,
+  };
 }
 
-/** Một viên sỏi: tâm, bán kính, tông màu (0 = `pathStone` sáng ... 1 = `stoneDark`) và alpha. */
+/** Một viên sỏi: tâm, bán kính, tông màu (0 = `stoneDark` ... 1 = `stone`) và alpha. */
 export interface Pebble {
   readonly at: Vec2;
   readonly rx: number;
@@ -214,10 +216,9 @@ export const PEBBLE_COUNT = 16;
 const PEBBLE_CLUSTERS = 5;
 
 /**
- * 16 viên sỏi thành 5 cụm dọc mép hồ: mỗi cụm lấy một góc trên cung mép hồ rồi
- * rải các viên quanh đó, hệ số bán kính elip 0,72–1,06 nên có viên trong nước
- * nông, có viên trên bờ. Bỏ vị trí đè lên đá lớn. Cỡ và tông màu lệch ngẫu
- * nhiên nên sỏi không thành hàng lối.
+ * 16 viên sỏi thành 5 cụm dọc cung trên của mép hồ `(1040, 586; rx 175, ry 50)`:
+ * hệ số bán kính elip 0,78–1,04 nên mọi viên nằm gọn trong nước nông hoặc
+ * ngay trên viền bờ, tránh đè lên đá bờ hồ và đá neo cầu.
  */
 export function generatePebbles(seed = 2017): Pebble[] {
   const rnd = createRng(seed);
@@ -226,33 +227,33 @@ export function generatePebbles(seed = 2017): Pebble[] {
   for (let i = 0; i < PEBBLE_COUNT; i++) {
     const cluster = i % PEBBLE_CLUSTERS;
     for (let attempt = 0; attempt < 300; attempt++) {
-      // Góc cụm lệch trong ô của cụm và lệch tiếp một chút mỗi lần thử, để viên
-      // bị đá lớn chặn vẫn tìm được chỗ khác trong cùng ô.
-      const angle = Math.PI + ((cluster + range(0.05, 0.95)) / PEBBLE_CLUSTERS) * Math.PI + range(-0.14, 0.14);
-      const factor = range(0.72, 1.06);
+      const rawAngle = Math.PI + ((cluster + range(0.05, 0.95)) / PEBBLE_CLUSTERS) * Math.PI + range(-0.08, 0.08);
+      const angle = Math.max(Math.PI + 0.04, Math.min(Math.PI * 2 - 0.04, rawAngle));
+      const factor = range(0.78, 1.04);
       const at = vec2(
         LAKE.cx + Math.cos(angle) * LAKE.rx * factor,
         LAKE.cy + Math.sin(angle) * LAKE.ry * factor,
       );
-      if (BOULDERS.some((b) => Math.hypot(b.at.x - at.x, b.at.y - at.y) < b.size * 0.8)) continue;
-      const rx = range(2.6, 6.4);
-      pebbles.push({ at, rx, ry: rx * range(0.5, 0.85), tone: rnd(), alpha: range(0.4, 0.75) });
+      if (BOULDERS.some((b) => Math.hypot(b.at.x - at.x, b.at.y - at.y) < Math.max(b.size * 1.15, 16))) continue;
+      if (EXISTING_LAKE_STONES.some((s) => Math.hypot(s.x - at.x, s.y - at.y) < s.r)) continue;
+      const rx = range(2.2, 4.6);
+      pebbles.push({ at, rx, ry: rx * range(0.5, 0.85), tone: rnd(), alpha: range(0.42, 0.72) });
       break;
     }
   }
   return pebbles;
 }
 
-/** 8 tảng đá lớn (layer `ROCK`). */
+/** 5 viên đá nhỏ ven bờ hồ (layer `ROCK`). */
 export class Boulders implements SceneObject {
   readonly id = 'boulders';
   readonly name = 'Đá ven hồ';
-  readonly description = 'Tám tảng đá bo tròn: bốn tảng ở mép nước (chìm một phần, có phản chiếu), bốn tảng trên cỏ.';
+  readonly description = 'Các viên đá nhỏ bo tròn ven bờ hồ, đồng bộ với đá neo cầu và bờ nước.';
   readonly algorithms: readonly string[] = [
-    'Scanline polygon fill (đa giác bo tròn nhiều đỉnh)',
-    'Gộp khối bằng mask, tô 3 tông theo hướng sáng trên-phải',
-    'Phép toán vùng: thân ∩/∖ nửa mặt phẳng dưới mực nước (tách phần chìm, phần nổi)',
-    'Phản chiếu: lật thân qua mực nước, ép dọc, cắt xuống dưới mực nước',
+    'Scanline polygon fill (đa giác elip bo tròn mượt)',
+    'Gộp khối bằng mask, tô 3 tông + viền ink theo hướng sáng trên-phải',
+    'Phép toán vùng: cắt đa giác phản chiếu dưới mực nước (tảng bờ sau)',
+    'Phản chiếu: lật thân qua mực nước, ép dọc, cắt theo chiều sâu',
     'Midpoint ellipse + alpha blending (bóng chân đá)',
   ];
   readonly layer = Layer.ROCK;
@@ -260,58 +261,66 @@ export class Boulders implements SceneObject {
 
   readonly specs: readonly BoulderSpec[];
   readonly shapes: readonly BoulderShape[];
+  private readonly drawables: readonly GroundDrawable[];
 
   constructor(specs: readonly BoulderSpec[] = BOULDERS) {
     this.specs = specs;
     this.shapes = specs.map(boulderShape);
+    this.drawables = this.shapes.map((shape, i) => ({
+      y: shape.baseY,
+      draw: (r, env) => this.drawBoulder(r, env, i, stoneTones(env.palette)),
+    }));
+  }
+
+  /** Mỗi viên đá là một mục riêng với điểm neo `y = baseY` để sort chung mặt phẳng đất. */
+  groundDrawables(): readonly GroundDrawable[] {
+    return this.drawables;
   }
 
   draw(r: Renderer, env: Env): void {
-    const p = env.palette;
-    const tone = stoneTones(p);
-
+    const tone = stoneTones(env.palette);
     for (let i = 0; i < this.shapes.length; i++) {
-      const spec = this.specs[i];
-      const shape = this.shapes[i];
-
-      if (shape.shore) {
-        // Vệt phản chiếu: lật thân qua đường đáy (= mực nước cục bộ) rồi ép dọc.
-        // Tô tối hơn nền nên đọc ra là bóng/phản chiếu, không phải tảng thứ hai;
-        // lớp gần chân đậm hơn để vệt mờ dần theo chiều sâu.
-        const topY = Math.min(...shape.outline.map((v) => v.y));
-        const depth = (shape.baseY - topY) * REFLECT_SQUASH;
-        const mirrored = shape.outline.map((v) => vec2(
-          spec.at.x + (v.x - spec.at.x) * REFLECT_WIDTH,
-          shape.baseY + (shape.baseY - v.y) * REFLECT_SQUASH,
-        ));
-        r.shape(r.mask().polygon(mirrored), { fill: withAlpha(tone.reflection, REFLECT_ALPHA) });
-        const near = clipHorizontal(mirrored, shape.baseY + depth * REFLECT_FADE, true);
-        if (near.length >= 3) {
-          r.shape(r.mask().polygon(near), { fill: withAlpha(tone.reflection, REFLECT_NEAR_ALPHA) });
-        }
-        // Đường tiếp đất mảnh ngay dưới đáy: tảng "kê" trên bờ, không lơ lửng.
-        r.ellipse(
-          spec.at.x,
-          shape.baseY + spec.size * 0.04,
-          spec.size * 0.78,
-          spec.size * 0.09,
-          withAlpha(p.shadow, 0.6),
-          true,
-        );
-      } else {
-        // Bóng đổ dưới chân: elip alpha thấp, không viền.
-        r.ellipse(
-          spec.at.x + spec.size * 0.08,
-          shape.baseY + spec.size * 0.07,
-          spec.size * 0.8,
-          spec.size * 0.2,
-          p.shadow,
-          true,
-        );
-      }
-
-      r.shape(r.mask().polygon(shape.outline), stoneStyle(tone));
+      this.drawBoulder(r, env, i, tone);
     }
+  }
+
+  private drawBoulder(r: Renderer, env: Env, index: number, tone: StoneTones): void {
+    const p = env.palette;
+    const spec = this.specs[index];
+    const shape = this.shapes[index];
+
+    if (shape.shore) {
+      const topY = Math.min(...shape.outline.map((v) => v.y));
+      const depth = (shape.baseY - topY) * REFLECT_SQUASH;
+      const mirrored = shape.outline.map((v) => vec2(
+        spec.at.x + (v.x - spec.at.x) * REFLECT_WIDTH,
+        shape.baseY + (shape.baseY - v.y) * REFLECT_SQUASH,
+      ));
+      r.shape(r.mask().polygon(mirrored), { fill: withAlpha(tone.reflection, REFLECT_ALPHA) });
+      const near = clipHorizontal(mirrored, shape.baseY + depth * REFLECT_FADE, true);
+      if (near.length >= 3) {
+        r.shape(r.mask().polygon(near), { fill: withAlpha(tone.reflection, REFLECT_NEAR_ALPHA) });
+      }
+      r.ellipse(
+        spec.at.x,
+        shape.baseY + spec.size * 0.08,
+        spec.size * 0.85,
+        spec.size * ROCK_ASPECT * 0.35,
+        withAlpha(p.shadow, 0.6),
+        true,
+      );
+    } else {
+      r.ellipse(
+        spec.at.x + 2,
+        spec.at.y + spec.size * ROCK_ASPECT * 0.7,
+        spec.size + 1,
+        spec.size * ROCK_ASPECT * 0.5,
+        p.shadow,
+        true,
+      );
+    }
+
+    r.shape(r.mask().polygon(shape.outline), stoneStyle(tone));
   }
 }
 
@@ -337,10 +346,8 @@ export class Pebbles implements SceneObject {
   draw(r: Renderer, env: Env): void {
     const p = env.palette;
     for (const pebble of this.pebbles) {
-      // Tông sỏi: xám như đá lớn (pha thêm `pathStone` cho viên sáng), alpha nhẹ
-      // để màu đất/nước lộ qua.
       const color = withAlpha(
-        lerpColor(desaturate(p.stoneDark, 0.4), desaturate(p.pathStone, 0.5), 0.25 + 0.4 * pebble.tone),
+        lerpColor(p.stoneDark, p.stone, 0.2 + 0.7 * pebble.tone),
         pebble.alpha,
       );
       r.ellipse(pebble.at.x, pebble.at.y, pebble.rx, pebble.ry, color, true);
