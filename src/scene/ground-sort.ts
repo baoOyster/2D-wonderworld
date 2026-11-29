@@ -7,17 +7,20 @@ interface SortEntry {
   readonly order: number;
 }
 
-function inGroundPlane(obj: SceneObject): boolean {
-  return obj.layer >= Layer.FLOWER && obj.layer <= Layer.RABBIT && typeof obj.groundDrawables === 'function';
+function isDeferredGroundObject(obj: SceneObject): boolean {
+  const isGroundLayer = obj.layer >= Layer.FLOWER && obj.layer <= Layer.RABBIT;
+  const isLakesideDepthLayer = obj.layer === Layer.ROCK || obj.layer === Layer.BRIDGE;
+  return (isGroundLayer || isLakesideDepthLayer) && typeof obj.groundDrawables === 'function';
 }
 
 /**
  * Vẽ danh sách `SceneObject` đã sắp theo `layer`.
  *
- * Giữ thứ tự cố định cho các layer kiến trúc (nền, hồ/cầu, cây/nhà/rào/lối đi,
- * lá tiền cảnh, vật bay); riêng các vật thể cắm/đứng trên mặt phẳng đất
- * (`Layer.FLOWER..Layer.RABBIT`) được gom lại và sắp xếp theo điểm neo `y`
- * tiếp đất (painter's algorithm: `y` nhỏ hơn vẽ trước, `y` lớn hơn vẽ sau).
+ * Giữ thứ tự cố định cho các lớp nền, kiến trúc tĩnh (`tree`/`house`/`fence`/`path`),
+ * lá tiền cảnh và vật bay/overlay; các vật thể triển khai `groundDrawables` từ
+ * (`Boulders`, `Bridge`, `Reeds`, `Meadow`, `Mushrooms`, `Bushes`, `Rabbit`)
+ * được hoãn lại để gom chung và sắp xếp theo điểm neo `y`
+ * tiếp đất tăng dần (painter's algorithm: `y` nhỏ vẽ trước, `y` lớn vẽ sau).
  */
 export function drawSceneObjects(
   objects: readonly SceneObject[],
@@ -36,13 +39,15 @@ export function drawSceneObjects(
   };
 
   for (const obj of objects) {
-    if (inGroundPlane(obj)) {
+    if (isDeferredGroundObject(obj)) {
       for (const item of obj.groundDrawables!(env)) {
         groundEntries.push({ item, order: groundEntries.length });
       }
       continue;
     }
-    flushGround();
+    if (obj.layer > Layer.RABBIT) {
+      flushGround();
+    }
     obj.draw(renderer, env);
   }
   flushGround();

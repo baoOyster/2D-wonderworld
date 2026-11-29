@@ -6,7 +6,8 @@ import type { Vec2 } from '../../core/vec2.ts';
 import type {
   SceneObject,
   Env,
-  ClickContext
+  ClickContext,
+  GroundDrawable
 } from '../types.ts';
 import type { Renderer } from '../../core/renderer-types.ts';
 
@@ -178,9 +179,17 @@ export class Bridge implements SceneObject {
 
   private elapsed = 0;
   private animating = false;
+  /** Neo ở mép dưới cùng của cụm đá neo đầu cầu (`groundY + 14 + ry 6`). */
+  private readonly drawables: readonly GroundDrawable[] = [
+    { y: BRIDGE.groundY + 20, draw: (r, env) => this.draw(r, env) }
+  ];
 
   constructor() {
     this.root.add(this.deckNode);
+  }
+
+  groundDrawables(): readonly GroundDrawable[] {
+    return this.drawables;
   }
 
   update(env: Env): void {
