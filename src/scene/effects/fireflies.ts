@@ -3,6 +3,7 @@ import { withAlpha } from '../../core/color.ts';
 import { Node } from '../../core/node.ts';
 import type { Renderer } from '../../core/renderer-types.ts';
 import type { Vec2 } from '../../core/vec2.ts';
+import { HOLLOW_SEED } from '../midground/tree.ts';
 import { Layer } from '../layers.ts';
 import type {
   SceneObject,
@@ -15,31 +16,67 @@ export interface FireflyData {
   phase: number;
   radius: number;
   group: number;
+  emergeDelay?: number;
 }
 
-export const FIREFLY_DATA: readonly FireflyData[] = [
-  // 8 con quanh hốc cây cổ thụ
-  { anchor: { x: 205, y: 295 }, phase: 0.3, radius: 2.0, group: 0 },
-  { anchor: { x: 250, y: 330 }, phase: 1.1, radius: 2.2, group: 0 },
-  { anchor: { x: 298, y: 305 }, phase: 2.4, radius: 1.8, group: 0 },
-  { anchor: { x: 175, y: 352 }, phase: 3.5, radius: 2.1, group: 0 },
-  { anchor: { x: 320, y: 370 }, phase: 4.7, radius: 1.7, group: 0 },
-  { anchor: { x: 235, y: 405 }, phase: 5.8, radius: 2.3, group: 0 },
-  { anchor: { x: 365, y: 285 }, phase: 1.8, radius: 1.9, group: 0 },
-  { anchor: { x: 145, y: 270 }, phase: 4.1, radius: 2.0, group: 0 },
+const FIREFLY_COUNT = 100;
+const CANOPY_COUNT = 40;
+const FLOWER_COUNT = 35;
+const WORLD_COUNT = FIREFLY_COUNT - CANOPY_COUNT - FLOWER_COUNT;
+const EMERGE_DURATION = 1.7;
+const EMERGE_STAGGER = 0.01;
 
-  // 4 con quanh tán cây
-  { anchor: { x: 110, y: 160 }, phase: 0.8, radius: 1.7, group: 1 },
-  { anchor: { x: 390, y: 140 }, phase: 2.0, radius: 2.1, group: 1 },
-  { anchor: { x: 650, y: 175 }, phase: 3.2, radius: 2.0, group: 1 },
-  { anchor: { x: 920, y: 160 }, phase: 5.0, radius: 1.8, group: 1 },
+function fraction(value: number): number {
+  return value - Math.floor(value);
+}
 
-  // 4 con quanh nhà nấm và lối đi
-  { anchor: { x: 445, y: 330 }, phase: 0.5, radius: 2.2, group: 2 },
-  { anchor: { x: 560, y: 390 }, phase: 2.7, radius: 1.9, group: 2 },
-  { anchor: { x: 590, y: 490 }, phase: 4.2, radius: 2.0, group: 2 },
-  { anchor: { x: 690, y: 555 }, phase: 5.6, radius: 2.1, group: 2 }
-];
+function createFireflyData(): FireflyData[] {
+  const data: FireflyData[] = [];
+  const regions = [
+    { count: CANOPY_COUNT, group: 0 },
+    { count: FLOWER_COUNT, group: 1 },
+    { count: WORLD_COUNT, group: 2 }
+  ];
+
+  for (const region of regions) {
+    for (let i = 0; i < region.count; i++) {
+      const index = data.length;
+      let anchor: Vec2;
+
+      if (region.group === 0) {
+        // Dày quanh tán cây, nhưng trải trên cả chiều ngang tán.
+        anchor = {
+          x: 35 + fraction((i + 1) * 0.61803398875) * 650,
+          y: 55 + fraction((i + 1) * 0.75487766625) * 250
+        };
+      } else if (region.group === 1) {
+        // Đốm sáng lơ lửng ngay trên các luống hoa phía trước.
+        anchor = {
+          x: 25 + fraction((i + 1) * 0.56984029099) * 680,
+          y: 485 + fraction((i + 1) * 0.438579021) * 205
+        };
+      } else {
+        // Một nhóm nhỏ bay qua nhà, lối đi, hồ và bầu trời.
+        anchor = {
+          x: 25 + fraction((i + 1) * 0.41421356237) * 1230,
+          y: 110 + fraction((i + 1) * 0.73205080757) * 520
+        };
+      }
+
+      data.push({
+        anchor,
+        phase: 0.3 + index * 1.71,
+        radius: 2 + (index % 5) * 0.16,
+        group: region.group,
+        emergeDelay: index * EMERGE_STAGGER
+      });
+    }
+  }
+
+  return data;
+}
+
+export const FIREFLY_DATA: readonly FireflyData[] = createFireflyData();
 
 const clamp01 = (v: number) =>
   Math.max(0, Math.min(1, v));
@@ -62,16 +99,30 @@ export function fireflyPosition(
   time: number
 ): Vec2 {
   const p = data.phase;
+  const elapsed = time - (data.emergeDelay ?? 0);
+  const emergence = smoothstep(0, EMERGE_DURATION, elapsed);
+  const roamX = data.group === 2 ? 46 : 32;
+  const roamY = data.group === 1 ? 24 : 34;
+  const driftX = roamX * Math.sin(time * 0.73 + p)
+    + roamX * 0.45 * Math.sin(time * 1.41 + p * 1.7);
+  const driftY = roamY * Math.cos(time * 0.57 + p)
+    + roamY * 0.42 * Math.sin(time * 1.12 + p * 2.1);
 
   return {
-    x: data.anchor.x
-      + 13 * Math.sin(time * 0.73 + p)
-      + 6 * Math.sin(time * 1.41 + p * 1.7),
-
-    y: data.anchor.y
-      + 12 * Math.cos(time * 0.57 + p)
-      + 5 * Math.sin(time * 1.12 + p * 2.1)
+    x: HOLLOW_SEED.x
+      + (data.anchor.x - HOLLOW_SEED.x) * emergence
+      + driftX * emergence,
+    y: HOLLOW_SEED.y
+      + (data.anchor.y - HOLLOW_SEED.y) * emergence
+      + driftY * emergence
   };
+}
+
+export function fireflyEmergence(
+  data: FireflyData,
+  time: number
+): number {
+  return smoothstep(data.emergeDelay ?? 0, (data.emergeDelay ?? 0) + 0.28, time);
 }
 
 export function fireflyPulse(
@@ -102,7 +153,7 @@ export class Fireflies implements SceneObject {
   readonly id = 'fireflies';
   readonly name = 'Đom đóm';
   readonly description =
-    'Bầy đom đóm phát sáng quanh cây cổ thụ và nhà nấm.';
+    '100 đom đóm bay khắp thế giới, tập trung quanh tán cây và luống hoa.';
   readonly algorithms = [
     'Midpoint Circle',
     'Alpha Blending',
@@ -225,9 +276,12 @@ export class Fireflies implements SceneObject {
     FIREFLY_DATA.forEach((data, i) => {
       const pos = this.currentPosition(i, env.time);
       const pulse = fireflyPulse(data.phase, env.time);
+      const emergence = fireflyEmergence(data, env.time);
 
-      const strength =
-        visible * Math.min(1, pulse + burst * 0.65);
+      const strength = visible * emergence * Math.min(
+        1,
+        0.32 + pulse * 0.68 + burst * 0.65
+      );
 
       if (strength < 0.015) return;
 
@@ -236,9 +290,9 @@ export class Fireflies implements SceneObject {
 
       // Ba vòng glow: ngoài -> trong
       const rings = [
-        { radius: 10, alpha: 0.045 },
-        { radius: 7, alpha: 0.09 },
-        { radius: 4, alpha: 0.16 }
+        { radius: 14, alpha: 0.07 },
+        { radius: 9, alpha: 0.13 },
+        { radius: 5, alpha: 0.22 }
       ];
 
       for (const ring of rings) {
@@ -279,24 +333,15 @@ export class Fireflies implements SceneObject {
       return [];
     }
 
-    const points = FIREFLY_DATA.map((_, i) =>
-      this.currentPosition(i, env.time)
+    const points = FIREFLY_DATA.flatMap((data, i) =>
+      fireflyEmergence(data, env.time) > 0.2
+        ? [this.currentPosition(i, env.time)]
+        : []
     );
 
-    // Các vùng hit của những con nổi bật
-    const areas = points.slice(0, 8).map(p =>
-      circleHitPolygon(p, 11)
-    );
-
-    // Vùng bao cụm quanh hốc cây
-    areas.push([
-      { x: 135, y: 255 },
-      { x: 385, y: 255 },
-      { x: 385, y: 425 },
-      { x: 135, y: 425 }
-    ]);
-
-    return areas;
+    // Chỉ bắt click quanh từng đom đóm đang bay; vùng chữ nhật lớn trước đây
+    // che cả hốc cây và các vật thể tương tác khác phía dưới.
+    return points.map((point) => circleHitPolygon(point, 11));
   }
 
   onClick(ctx: ClickContext): void {

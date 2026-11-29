@@ -6,10 +6,12 @@ import {
   FIREFLY_DATA,
   fireflyVisibility,
   fireflyPosition,
-  fireflyPulse
+  fireflyPulse,
+  fireflyEmergence
 } from '../src/scene/effects/fireflies.ts';
 
 import { Layer } from '../src/scene/layers.ts';
+import { HOLLOW_SEED } from '../src/scene/midground/tree.ts';
 import { NIGHT } from '../src/core/palette.ts';
 
 import type {
@@ -35,8 +37,11 @@ function makeEnv(
 }
 
 describe('Fireflies geometry', () => {
-  it('creates 16 fireflies', () => {
-    expect(FIREFLY_DATA).toHaveLength(16);
+  it('creates 100 fireflies, concentrated around the canopy and flowers', () => {
+    expect(FIREFLY_DATA).toHaveLength(100);
+    expect(FIREFLY_DATA.filter((data) => data.group === 0)).toHaveLength(40);
+    expect(FIREFLY_DATA.filter((data) => data.group === 1)).toHaveLength(35);
+    expect(FIREFLY_DATA.filter((data) => data.group === 2)).toHaveLength(25);
   });
 
   it('uses the correct scene layer', () => {
@@ -50,7 +55,7 @@ describe('Fireflies geometry', () => {
   it('creates a node for each firefly', () => {
     const fireflies = new Fireflies();
 
-    expect(fireflies.root.children).toHaveLength(16);
+    expect(fireflies.root.children).toHaveLength(100);
   });
 
   it('uses finite coordinates', () => {
@@ -69,6 +74,21 @@ describe('Fireflies geometry', () => {
     const b = fireflyPosition(data, 2);
 
     expect(a).not.toEqual(b);
+  });
+
+  it('stagger-emerges the whole swarm from the hollow', () => {
+    const first = FIREFLY_DATA[0];
+    const start = first.emergeDelay ?? 0;
+    const atHollow = fireflyPosition(first, start);
+    const afterFlight = fireflyPosition(first, start + 2.5);
+    const lastDelay = FIREFLY_DATA[99].emergeDelay ?? 0;
+
+    expect(atHollow).toEqual(HOLLOW_SEED);
+    expect(fireflyEmergence(first, start)).toBe(0);
+    expect(fireflyEmergence(first, start + 0.28)).toBeCloseTo(1);
+    expect(afterFlight).not.toEqual(HOLLOW_SEED);
+    expect(lastDelay).toBeGreaterThan(start);
+    expect(fireflyPosition(FIREFLY_DATA[99], lastDelay)).toEqual(HOLLOW_SEED);
   });
 });
 
@@ -93,12 +113,25 @@ describe('Day and night visibility', () => {
 
   it('provides hit polygons at night', () => {
     const fireflies = new Fireflies();
-    const env = makeEnv(1, 1);
+    const env = makeEnv(5, 1);
 
     fireflies.update(env);
 
-    expect(fireflies.hitPolygons(env).length)
-      .toBeGreaterThan(0);
+    const areas = fireflies.hitPolygons(env);
+    expect(areas).toHaveLength(100);
+
+    // Mỗi vùng hit bám sát một đom đóm; không có vùng chữ nhật lớn
+    // bắt nhầm click lên thân cây hoặc vật thể tương tác bên dưới.
+    areas.forEach((polygon, i) => {
+      const xs = polygon.map((point) => point.x);
+      const ys = polygon.map((point) => point.y);
+      const center = fireflies.fireflyNodes[i].transform;
+
+      expect(Math.min(...xs)).toBeGreaterThan(center.x - 12);
+      expect(Math.max(...xs)).toBeLessThan(center.x + 12);
+      expect(Math.min(...ys)).toBeGreaterThan(center.y - 12);
+      expect(Math.max(...ys)).toBeLessThan(center.y + 12);
+    });
   });
 });
 

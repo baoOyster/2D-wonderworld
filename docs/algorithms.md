@@ -1527,28 +1527,29 @@ Bầy đom đóm được xây dựng thành một `SceneObject` độc lập, s
 
 ### 2. Dữ liệu và phân bố đom đóm
 
-Bầy được khởi tạo gồm **16 con đom đóm**, với vị trí neo, bán kính lõi và pha chuyển động riêng biệt.
+Bầy được khởi tạo gồm **100 con đom đóm**, với vị trí đích, độ trễ bay ra, bán kính lõi và pha chuyển động riêng biệt.
 
 Thông tin mỗi con được biểu diễn bằng `FireflyData`:
 
 | Thuộc tính | Ý nghĩa |
 |---|---|
-| `anchor` | Vị trí neo trong world-space |
+| `anchor` | Vùng đích trong world-space sau khi bay khỏi hốc |
 | `phase` | Pha chuyển động và nhấp nháy |
 | `radius` | Bán kính lõi sáng |
 | `group` | Nhóm phân bố trong khung cảnh |
+| `emergeDelay` | Độ trễ để từng con bay ra khỏi hốc cây |
 
-Phân bố gồm:
+Tất cả đom đóm xuất hiện ở miệng hốc `(250, 332)`, lần lượt bay tới vùng đích rồi tiếp tục lượn quanh đó. Phân bố gồm:
 
-- 8 con quanh hốc cây cổ thụ, tâm gần `(250, 330)`.
-- 4 con quanh tán cây.
-- 4 con quanh nhà nấm và lối đi.
+- 40 con quanh tán cây.
+- 35 con lơ lửng trên các luống hoa.
+- 25 con rải trên toàn cảnh, gồm nhà, lối đi, hồ và bầu trời.
 
-Bán kính lõi nằm trong khoảng 1,5–2,5 đơn vị world.
+Bán kính lõi nằm trong khoảng 2–2,64 đơn vị world.
 
 Mỗi đom đóm sử dụng một `Node` riêng để quản lý tọa độ. Các Node được tạo một lần trong constructor, không cấp phát lại trong mỗi khung hình.
 
-Việc phân bố tập trung giúp tạo điểm nhấn thị giác, tránh rải đom đóm đồng đều trên toàn bộ màn hình.
+Các vị trí được sinh xác định bằng các dãy lệch pha thay vì lưới đều. Hốc cây chỉ là điểm xuất phát; bầy phân tán rộng khắp cảnh với mật độ cao hơn quanh tán cây và luống hoa.
 
 ### 3. Thuật toán Midpoint Circle
 
@@ -1593,9 +1594,9 @@ Các bán kính quầng sáng:
 
 | Lớp | Bán kính | Alpha cơ sở |
 |---|---:|---:|
-| Ngoài | 10 | 0.045 |
-| Giữa | 7 | 0.09 |
-| Trong | 4 | 0.16 |
+| Ngoài | 14 | 0.07 |
+| Giữa | 9 | 0.13 |
+| Trong | 5 | 0.22 |
 
 Các lớp được vẽ theo thứ tự từ ngoài vào trong.
 
@@ -1821,8 +1822,8 @@ Các phương thức chính:
 
 Hit-test được xây dựng bằng:
 
-- Các đa giác 12 đỉnh xấp xỉ hình tròn quanh những đom đóm nổi bật.
-- Một đa giác bao cụm đom đóm quanh hốc cây.
+- Tối đa 100 đa giác 12 đỉnh xấp xỉ hình tròn, mỗi vùng bám theo một đom đóm đã bay ra.
+- Không dùng vùng bao lớn quanh hốc cây để tránh bắt nhầm click lên cây và các vật thể phía dưới.
 
 Tọa độ hit-test sử dụng hệ tọa độ world-space.
 
@@ -1834,7 +1835,7 @@ Layer `FIREFLY = 41` bảo đảm bầy được hiển thị phía trên các �
 
 ### 11. Tổ chức dữ liệu và hiệu năng
 
-Bầy được quản lý bằng một `Node` gốc và 16 Node con.
+Bầy được quản lý bằng một `Node` gốc và 100 Node con.
 
 Cấu trúc:
 
@@ -1876,7 +1877,8 @@ Sử dụng Vitest với file:
 
 **Kiểm thử dữ liệu và hình học:**
 
-- Khởi tạo đúng 16 đom đóm.
+- Khởi tạo đúng 100 đom đóm: 40 quanh tán, 35 trên luống hoa, 25 rải khắp thế giới.
+- Cả 100 con đều xuất phát ở miệng hốc, bay tới vùng đích theo độ trễ riêng rồi lượn trong vùng đó.
 - Các Node con được tạo đầy đủ.
 - Tọa độ luôn là giá trị hữu hạn.
 - Vị trí thay đổi theo thời gian.
@@ -1960,3 +1962,64 @@ Các điểm chính:
 - Node và SceneObject giúp tổ chức thành phần độc lập trong cảnh.
 
 Giải pháp sử dụng các phép toán đồ họa 2D đã triển khai sẵn trong dự án, không phụ thuộc vào hiệu ứng Canvas dựng sẵn, đồng thời đáp ứng mục tiêu minh họa thuật toán của 2D-Wonderworld.
+
+## #20 — Đá ven hồ, sỏi & lau sậy
+
+File: `src/scene/rocks/rocks.ts` (đá, sỏi), `src/scene/rocks/reeds.ts` (lau sậy), `src/scene/rocks/index.ts` (`createRocks()`).
+Demo: `?demo=rocks` (nền hồ tạm) và `?demo=scene` (`&phase=day` / `&phase=night`). Test: `tests/rocks.test.ts`.
+
+`createRocks()` trả ba vật thể cùng layer `ROCK` (12), đăng ký theo thứ tự **sỏi → đá → sậy**. Sỏi vẽ dưới; từng viên đá, bóng gốc lau và từng lá lau được sắp chung với cỏ/hoa/cầu theo tọa độ chân tăng dần. Cả ba `interactive: false` (không nhấn chọn, không nhãn), nhưng sậy vẫn phản ứng theo con trỏ (§Ngả theo con trỏ).
+
+**Đồng bộ với hồ và cầu sau merge `origin/main`:** `LAKE` cập nhật khớp `src/scene/background/lake.ts` — tâm `(1040, 586)`, bán trục `rx 175`, `ry 50`; bỏ các tảng đá lớn (44–80 px) và bốn tảng tiền cảnh tách rời khỏi hồ; thay bằng **5 viên đá nhỏ bo tròn mượt** đồng phong cách với `SHORE_ROCKS` (`lake.ts`) và đá neo cầu (`bridge.ts`), dời hai bụi lau sậy và 16 viên sỏi về đúng mép hồ hiện tại, tránh trùng đá có sẵn, lối đi (#16), hoa (#17) và lá tiền cảnh (#18).
+
+### Đá ven hồ (5 viên nhỏ)
+
+| Bộ phận | Hình học | Thuật toán |
+|---|---|---|
+| Thân đá | Đa giác `ROCK_VERTICES` = 18 đỉnh bo tròn mượt trên elip nửa rộng `size` × nửa cao `size·ROCK_ASPECT` (0,6), `ROCK_WOBBLE` = 0, không kẹp đáy phẳng | Scanline polygon fill qua `mask()` + `shape()` |
+| Ba tông + viền | Dùng trực tiếp `stone`, `stoneDark`, `mushroomSpot` và viền `ink` 1,5 px từ palette — đồng bộ với `SHORE_ROCKS` và đá neo cầu | `shape()` với `shade`/`highlight`/`outline` (#4, #8) |
+| Vệt phản chiếu (2 viên bờ sau) | Lật thân qua **đường đáy** (`lakeEdgeY(x)`), ép dọc `REFLECT_SQUASH` = 0,45 và thu hẹp ngang `REFLECT_WIDTH` = 0,8; tô hai lớp (`REFLECT_ALPHA` = 0,18 + nửa trên `REFLECT_NEAR_ALPHA` = 0,16) | Cắt đa giác (`clipHorizontal`) + polygon fill |
+| Bóng chân | Elip `shadow` mảnh dưới đáy viên bờ sau; viên bờ trước dùng bóng đổ elip lệch nhẹ như `SHORE_ROCKS` | Midpoint ellipse + alpha blending |
+| Cỡ & vị trí | Nửa bề ngang 9–14 px: 2 viên bờ sau dưới vòm cầu `x = 1014, 1036` (`shore: true`), 3 viên bờ trước `(944, 631)`, `(1158, 625)`, `(1176, 619)` (`shore: false`) | RNG seed 2001–2005, sinh một lần trong constructor |
+
+**Vì sao phản chiếu phải tối.** `stoneTones().reflection` pha `lerp(desaturate(stoneDark, 0,5), ink, 0,5)` — tối hơn `waterShallow` và `ground`, nên đọc là bóng/phản chiếu dưới mép nước chứ không phải tảng đá nổi.
+
+**Đá ngồi đúng bờ hồ.** Hai viên bờ sau lấy tung độ từ `lakeEdgeY(x)` của hồ `(1040, 586; rx 175, ry 50)` nên nằm gọn dưới vòm cầu (`y 505..555`); ba viên bờ trước nằm trên mép cỏ ven hồ, cách xa `SHORE_ROCKS` `(882, 620)` / `(899, 626)`, đá neo cầu `(862..877, 566..569)` / `(1203..1218, 566..569)`, lối đi (#16), hoa (#17) và lá tiền cảnh (#18).
+
+**Vì sao cắt đa giác mà không dùng phép toán vùng.** `WorldMask.intersect`/`subtract` quét **cả** framebuffer (~2,0 ms mỗi phép ở 1920×1080), còn `mask().polygon()` chỉ ~0,16 ms; cắt đa giác bằng `clipHorizontal` giữ chi phí hình học gần bằng 0.
+
+### Sỏi (16 viên)
+
+- 16 viên chia cho 5 cụm dọc **cung trên** của elip hồ `(1040, 586; rx 175, ry 50)`: hệ số bán kính elip 0,78–1,04 nên nằm gọn trong nước nông hoặc ngay trên viền bờ, kích thước `rx` 2,2–4,6 px.
+- Bỏ vị trí chồng lên `BOULDERS`, `SHORE_ROCKS` và đá neo cầu và thử lại trong cùng ô nên luôn đủ 16 viên không theo lưới.
+- Vẽ bằng **midpoint ellipse** đặc, pha từ `stoneDark` đến `stone` với alpha 0,42–0,72.
+
+### Lau sậy (2 bụi lá, 19 lá)
+
+- Hai bụi bám sát bờ trái `(866, 594)` (10 lá) và bờ phải `(1194, 604)` (9 lá) của hồ `(1040, 586; rx 175, ry 50)`, tránh `SHORE_ROCKS`, đá neo cầu và lá tiền cảnh.
+- **Lá:** đa giác thon nhọn dọc Bézier bậc 2, 5 mẫu, **dùng chung `bladePolygon` của `grass.ts`** (lớp cỏ #17): chân lá rộng 5–7,5 px, thon dần tới **một điểm** ở ngọn, tô `lerp(stem, leaf)` → `lerp(leaf, canopyLight)` và viền `ink` (Bresenham).
+- **Quạt:** lá thứ `i` có hệ số `s ∈ [−1, 1]`; lá ngoài cùng nghiêng `|bend|` 12–19 px và ngắn hơn 30% (`height · (1 − 0,3|s|)`), cao 40–68 px cho cân đối với hồ nhỏ và trụ cầu 40 px.
+- **Lay:** mỗi lá một `Node` đặt tại gốc lá, góc `θ = biên độ·sin(1,15·t + pha)`, biên độ 0,02–0,055 rad, pha riêng. Gốc lá đứng yên, chỉ ngọn đung đưa.
+- Bóng gốc: một elip `shadow` (`rx = 13, ry = 3,5`) cho mỗi bụi.
+
+### Ngả theo con trỏ (SPEC #1, cập nhật 25/11: `env.pointer`)
+
+Vật không `interactive` phản ứng theo `env.pointer` và phản ứng phải **tắt dần, trở về trạng thái cũ**. Mỗi lá là một **lò xo–cản bậc hai**:
+
+```
+θ* = biên độ·sin(ωt + φ) + k_hướng·0,5·(1 − d/R)²
+ω' = k·(θ* − θ) − c·ω            k = 42, c = 4,2  ⇒  ζ = c/(2√k) ≈ 0,32
+```
+
+- `d` là khoảng cách con trỏ tới gốc lá, `R = 170` px (bán kính ảnh hưởng); `k_hướng = clamp(atan2(Δx, max(1, −Δy)), −1, 1)` là hướng từ gốc lá tới con trỏ, nên bụi sậy **ngả về phía chuột**, gần gốc thì ngả nhiều hơn (`(1 − d/R)²`).
+- Tích phân 2 bước nhỏ mỗi khung, `dt` kẹp vào `[0; 1/30]` nên ổn định với mọi khung hình.
+- Vì `c < 2√k` (thiếu cản), lá vượt qua vị trí cân bằng rồi **dao động tắt dần**; con trỏ ra khỏi bán kính thì `θ*` trở lại đúng lay theo gió.
+- Chi phí: 19 lá × 2 bước lặp = 38 phép nhân–cộng mỗi khung, không cấp phát.
+
+### Kiểm thử (`tests/rocks.test.ts`)
+
+- **Hình học:** 5 viên đá nhỏ (2 bờ sau `1014, 1036`, 3 bờ trước `(944, 631)`, `(1158, 625)`, `(1176, 619)`), cỡ 8–18 px; mỗi viên 18 đỉnh bo tròn mượt trên elip `size × size·0,6`, không góc cạnh, không kẹp đáy phẳng.
+- **Mép nước & cắt đa giác:** 2 viên bờ sau có `baseY = lakeEdgeY(x)` đúng 1e-9; `clipHorizontal` giữ đúng nửa trên/nửa dưới.
+- **Tông đá:** `stoneTones` dùng trực tiếp `stone`/`stoneDark`/`mushroomSpot`/`ink` từ palette (ngày và đêm khác nhau); `reflection` tối hơn `fill`, `waterShallow` và `ground`.
+- **Sỏi & sậy:** 16 viên sỏi nằm trong dải bán kính 0,7–1,1 của elip hồ `(1040, 586; rx 175, ry 50)`, không đè đá lớn; 2 bụi sậy (9–10 lá/bụi, cao 40–70 px) bám sát bờ hồ, lay theo gió và ngả tắt dần theo con trỏ.
+- **Ràng buộc bố cục & pixel thật:** không chồng lên quỹ đạo bơi trong hồ `(1040, 586; rx 130, ry 30)`, không trùng `SHORE_ROCKS` hay đá neo cầu, không lấn lối đi (#16) và `RESERVED_RIGHT_X` (#17), layer `ROCK` (12) < `BRIDGE` (13).
