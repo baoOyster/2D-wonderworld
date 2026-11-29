@@ -1500,6 +1500,469 @@ Thỏ tại `(346, 585)` ghép thân, đầu, tai và đuôi vào một mask có
 
 Hai chim dùng midpoint ellipse cho thân, polygon cho cánh và mỏ. Cánh là Node riêng vỗ theo sin; tọa độ bay ngang wrap trong vùng trời phía phải. Alpha giảm dần khi `dayPhase` tiến tới 0,4 để chim chỉ hiện ban ngày. Khi pointer đến gần, nhịp vỗ tăng nhanh và chim bật lên rồi hạ về quỹ đạo theo hàm suy giảm.
 
+## #23 — Đom đóm phát sáng, Alpha Blending & tương tác bầy
+
+**Issue:** #23  
+**Nhánh:** `feat/fireflies`  
+**Mã nguồn:** `src/scene/effects/fireflies.ts`, `src/scene/effects/index.ts`  
+**Kiểm thử:** `tests/fireflies.test.ts`  
+**Demo:** `?demo=scene&phase=night`
+
+### 1. Mục tiêu
+
+Xây dựng bầy đom đóm phát sáng trong khung cảnh rừng cổ tích 2D, xuất hiện chủ yếu vào ban đêm quanh cây cổ thụ, hốc cây, tán cây và nhà nấm.
+
+Các thuật toán và kỹ thuật được sử dụng:
+
+- **Midpoint Circle:** Vẽ lõi và các vòng sáng của đom đóm.
+- **Alpha Blending:** Tạo hiệu ứng quầng sáng bán trong suốt.
+- **Sin/Cos Animation:** Mô phỏng chuyển động bay tự nhiên.
+- **Pulse Animation:** Điều chỉnh độ sáng theo thời gian.
+- **Smoothstep:** Chuyển đổi độ hiển thị giữa ngày và đêm.
+- **Pointer Interaction:** Mô phỏng một số đom đóm bay nhẹ về phía con trỏ chuột.
+- **Burst Animation:** Tạo hiệu ứng tản bầy và hội tụ trở lại khi click.
+- **Polygon Hit-test:** Xác định vùng tương tác với bầy đom đóm.
+
+Bầy đom đóm được xây dựng thành một `SceneObject` độc lập, sử dụng `Node` để quản lý vị trí và `Renderer` để hiển thị.
+
+### 2. Dữ liệu và phân bố đom đóm
+
+Bầy được khởi tạo gồm **100 con đom đóm**, với vị trí đích, độ trễ bay ra, bán kính lõi và pha chuyển động riêng biệt.
+
+Thông tin mỗi con được biểu diễn bằng `FireflyData`:
+
+| Thuộc tính | Ý nghĩa |
+|---|---|
+| `anchor` | Vùng đích trong world-space sau khi bay khỏi hốc |
+| `phase` | Pha chuyển động và nhấp nháy |
+| `radius` | Bán kính lõi sáng |
+| `group` | Nhóm phân bố trong khung cảnh |
+| `emergeDelay` | Độ trễ để từng con bay ra khỏi hốc cây |
+
+Tất cả đom đóm xuất hiện ở miệng hốc `(250, 332)`, lần lượt bay tới vùng đích rồi tiếp tục lượn quanh đó. Phân bố gồm:
+
+- 40 con quanh tán cây.
+- 35 con lơ lửng trên các luống hoa.
+- 25 con rải trên toàn cảnh, gồm nhà, lối đi, hồ và bầu trời.
+
+Bán kính lõi nằm trong khoảng 2–2,64 đơn vị world.
+
+Mỗi đom đóm sử dụng một `Node` riêng để quản lý tọa độ. Các Node được tạo một lần trong constructor, không cấp phát lại trong mỗi khung hình.
+
+Các vị trí được sinh xác định bằng các dãy lệch pha thay vì lưới đều. Hốc cây chỉ là điểm xuất phát; bầy phân tán rộng khắp cảnh với mật độ cao hơn quanh tán cây và luống hoa.
+
+### 3. Thuật toán Midpoint Circle
+
+Hình dạng đom đóm được tạo bằng các hình tròn đặc thông qua `Renderer.circle()`.
+
+Renderer sử dụng thuật toán Midpoint Circle của module Raster.
+
+Thuật toán tận dụng tính đối xứng 8 phần của đường tròn, chỉ cần tính toán các điểm trên 1/8 cung và suy ra những điểm đối xứng còn lại.
+
+Tham số quyết định ban đầu:
+
+`d = 1 - r`
+
+Trong đó `r` là bán kính đường tròn.
+
+Quá trình cập nhật:
+
+- Nếu `d < 0`: chọn pixel theo hướng Đông (E).
+- Nếu `d >= 0`: chọn pixel theo hướng Đông Nam (SE).
+- Các điểm đối xứng được suy ra để hoàn thiện đường tròn.
+
+Đối với hình tròn đặc, các pixel bên trong được tô theo từng dòng quét.
+
+Độ phức tạp:
+
+- Đường tròn dạng viền: `O(r)`.
+- Đường tròn đặc: `O(r²)`.
+
+Mỗi đom đóm được thể hiện bằng:
+
+1. Một lõi hình tròn nhỏ.
+2. Một lớp viền mảnh quanh lõi.
+3. Ba hình tròn bán trong suốt có bán kính tăng dần.
+
+Các vòng sáng không sử dụng `CanvasRenderingContext2D.shadowBlur`, bảo đảm tuân thủ cách vẽ raster của dự án.
+
+### 4. Alpha Blending và hiệu ứng phát sáng
+
+Hiệu ứng quầng sáng được tạo bằng cách chồng nhiều hình tròn có độ trong suốt khác nhau.
+
+Các bán kính quầng sáng:
+
+| Lớp | Bán kính | Alpha cơ sở |
+|---|---:|---:|
+| Ngoài | 14 | 0.07 |
+| Giữa | 9 | 0.13 |
+| Trong | 5 | 0.22 |
+
+Các lớp được vẽ theo thứ tự từ ngoài vào trong.
+
+Màu được lấy từ Palette:
+
+- `firefly`: màu lõi sáng.
+- `fireflyGlow`: màu quầng sáng.
+
+Hàm `withAlpha()` được sử dụng để thay đổi độ trong suốt theo từng khung hình.
+
+Công thức Alpha Blending theo phương pháp Source-over:
+
+`Aout = As + Ad × (1 - As)`
+
+Với mỗi kênh màu:
+
+`Cout = (Cs × As + Cd × Ad × (1 - As)) / Aout`
+
+Trong đó:
+
+- `Cs`: màu nguồn.
+- `Cd`: màu nền.
+- `As`: alpha của nguồn.
+- `Ad`: alpha của nền.
+- `Aout`: alpha kết quả.
+
+Nhờ Alpha Blending, các vòng sáng chồng lên nhau tạo vùng sáng mạnh hơn gần lõi và mờ dần ra ngoài.
+
+Lõi có viền mảnh khoảng 1 px, sử dụng tông màu cùng họ xanh-vàng đậm. Các vòng quầng sáng không có viền.
+
+### 5. Chuyển động đom đóm bằng Sin/Cos
+
+Mỗi đom đóm chuyển động xung quanh vị trí neo bằng tổng của nhiều sóng lượng giác.
+
+Tọa độ theo thời gian:
+
+`x(t) = x0 + 13sin(0.73t + φ) + 6sin(1.41t + 1.7φ)`
+
+`y(t) = y0 + 12cos(0.57t + φ) + 5sin(1.12t + 2.1φ)`
+
+Trong đó:
+
+- `(x0, y0)`: vị trí neo.
+- `t`: thời gian tính bằng giây.
+- `φ`: pha riêng của từng con.
+- Các hệ số trước sin/cos quyết định biên độ dao động.
+- Các hệ số nhân với `t` quyết định tần số dao động.
+
+Việc kết hợp các sóng có tần số khác nhau giúp đom đóm bay theo quỹ đạo uốn lượn, thay vì đường thẳng hoặc một đường tròn cố định.
+
+Hàm `fireflyPosition()` tính tọa độ dựa trên thời gian và dữ liệu từng con.
+
+Chuyển động có tính xác định: cùng dữ liệu đầu vào và cùng thời gian sẽ tạo ra cùng vị trí.
+
+Không sử dụng `Math.random()` trong `update()` hoặc `draw()`.
+
+### 6. Hiệu ứng nhấp nháy – Pulse Animation
+
+Mỗi con có một chu kỳ nhấp nháy riêng.
+
+Giá trị nhấp nháy được tính theo:
+
+`pulse(t) = max(0, sin((1.6 + 0.11φ)t + φ))^1.5`
+
+Trong đó:
+
+- `t`: thời gian.
+- `φ`: pha riêng.
+- `pulse`: giá trị trong khoảng `[0, 1]`.
+
+Khi `pulse` gần 1, đom đóm phát sáng mạnh.
+
+Khi `pulse` bằng 0, đom đóm bước vào khoảng tối.
+
+Độ sáng thực tế được kết hợp với trạng thái ngày/đêm và hiệu ứng Burst:
+
+`strength = visibility × min(1, pulse + 0.65 × burst)`
+
+Bán kính lõi cũng thay đổi nhẹ theo `pulse`, giúp tạo cảm giác ánh sáng sống động.
+
+Do mỗi con có pha và tần số khác nhau, cả bầy không nhấp nháy đồng thời.
+
+### 7. Chuyển đổi ngày/đêm bằng Smoothstep
+
+Đom đóm chỉ hiển thị khi trời chuyển sang tối.
+
+Độ hiển thị được tính bằng:
+
+`visibility = smoothstep(0.45, 0.8, dayPhase)`
+
+Trong đó:
+
+- `dayPhase = 0`: ban ngày.
+- `dayPhase = 1`: ban đêm.
+- `0.45`: ngưỡng bắt đầu xuất hiện.
+- `0.8`: ngưỡng đạt độ hiển thị đầy đủ.
+
+Công thức Smoothstep:
+
+`s = clamp((x - edge0) / (edge1 - edge0), 0, 1)`
+
+`result = s²(3 - 2s)`
+
+Kết quả:
+
+- `dayPhase <= 0.45`: không hiển thị.
+- `0.45 < dayPhase < 0.8`: tăng dần độ sáng.
+- `dayPhase >= 0.8`: hiển thị đầy đủ.
+
+Khi `visibility <= 0`, hàm `draw()` kết thúc ngay, không thực hiện các lệnh vẽ đom đóm.
+
+Đồng thời, `hitPolygons()` trả về danh sách rỗng để đom đóm không nhận tương tác trong chế độ ban ngày.
+
+### 8. Tương tác với con trỏ chuột
+
+Khi người dùng di chuyển chuột tới gần bầy đom đóm, một số con sẽ dịch chuyển nhẹ về phía con trỏ.
+
+Tọa độ chuột được lấy từ hệ thống Input và chuyển sang world-space.
+
+Trong demo cảnh chung, tọa độ được truyền qua `env.pointer` và kết nối với:
+
+`Fireflies.setPointer(point)`
+
+Hàm `setPointer()` lưu tọa độ con trỏ hiện tại. Khi chuột rời vùng hiển thị, con trỏ được đặt thành `null`.
+
+Khoảng cách từ đom đóm đến con trỏ:
+
+`distance = sqrt((mouseX - x)² + (mouseY - y)²)`
+
+Hệ số hút được điều chỉnh theo khoảng cách:
+
+`attraction = pointerInfluence × smoothstep(180, 0, distance) × 0.25`
+
+Trong đó:
+
+- `pointerInfluence`: mức ảnh hưởng hiện tại của chuột.
+- `distance`: khoảng cách đến con trỏ.
+- `180`: phạm vi ảnh hưởng.
+- `0.25`: hệ số hút.
+
+Vị trí được điều chỉnh:
+
+`xNew = x + (mouseX - x) × attraction`
+
+`yNew = y + (mouseY - y) × attraction`
+
+Chỉ một phần bầy, cụ thể các phần tử thỏa mãn `i % 3 === 0`, chịu ảnh hưởng trực tiếp của con trỏ.
+
+Khi chuột rời xa, `pointerInfluence` giảm dần và các con trở lại chuyển động sin/cos bình thường.
+
+Việc thay đổi mức ảnh hưởng theo thời gian giúp hạn chế dịch chuyển đột ngột.
+
+### 9. Hiệu ứng Burst khi click
+
+Khi click vào bầy đom đóm ban đêm, hiệu ứng Burst được kích hoạt.
+
+Các con tạm thời tản ra khỏi vị trí hiện tại, đồng thời tăng độ sáng, sau đó hội tụ trở lại trong khoảng 1 giây.
+
+Hàm điều chỉnh mức tản bầy:
+
+`burst(t) = sin(πt) × (1 - 0.35t)`
+
+Áp dụng khi:
+
+`0 <= t < 1`
+
+Ngoài khoảng này:
+
+`burst(t) = 0`
+
+Trong đó `t` là thời gian tính từ lúc click.
+
+Mỗi con có một hướng tản riêng:
+
+`angle = phase + i × 2.399963`
+
+Độ dịch chuyển:
+
+`offsetX = 25 × burst(t) × cos(angle)`
+
+`offsetY = 25 × burst(t) × sin(angle)`
+
+Vị trí mới:
+
+`xNew = xBase + offsetX`
+
+`yNew = yBase + offsetY`
+
+Khi hiệu ứng bắt đầu:
+
+1. Gọi `onClick()`.
+2. Gọi `ctx.ui.select(this)` để chọn bầy đom đóm.
+3. Lưu thời gian bắt đầu Burst.
+4. Tăng mức sáng và dịch chuyển các con theo hướng riêng.
+5. Giảm dần mức tản và đưa bầy trở lại quỹ đạo ban đầu.
+
+Hiệu ứng không thay đổi vị trí neo cố định, chỉ cộng thêm độ dịch chuyển tạm thời.
+
+Sau khoảng 1 giây, `burst = 0`, bầy tiếp tục chuyển động tự nhiên.
+
+### 10. Hit-test và SceneObject
+
+Bầy đom đóm được quản lý bởi lớp `Fireflies`, triển khai interface `SceneObject`.
+
+Thông tin vật thể:
+
+| Thuộc tính | Giá trị |
+|---|---|
+| `id` | `fireflies` |
+| `name` | Đom đóm |
+| `layer` | `Layer.FIREFLY = 41` |
+| `interactive` | `true` |
+
+Các phương thức chính:
+
+| Phương thức | Chức năng |
+|---|---|
+| `update(env)` | Cập nhật vị trí và ảnh hưởng của con trỏ |
+| `draw(renderer, env)` | Vẽ lõi và quầng sáng |
+| `hitPolygons(env)` | Trả về vùng nhận click |
+| `onClick(ctx)` | Kích hoạt lựa chọn và Burst |
+| `setPointer(point)` | Cập nhật vị trí con trỏ |
+
+Hit-test được xây dựng bằng:
+
+- Tối đa 100 đa giác 12 đỉnh xấp xỉ hình tròn, mỗi vùng bám theo một đom đóm đã bay ra.
+- Không dùng vùng bao lớn quanh hốc cây để tránh bắt nhầm click lên cây và các vật thể phía dưới.
+
+Tọa độ hit-test sử dụng hệ tọa độ world-space.
+
+Trong chế độ ban ngày, `hitPolygons()` trả về danh sách rỗng.
+
+Nhờ đó, đom đóm không bị chọn khi đang ẩn.
+
+Layer `FIREFLY = 41` bảo đảm bầy được hiển thị phía trên các đối tượng chính của cảnh như cây, nhà nấm, hồ nước và cầu.
+
+### 11. Tổ chức dữ liệu và hiệu năng
+
+Bầy được quản lý bằng một `Node` gốc và 100 Node con.
+
+Cấu trúc:
+
+```text
+Fireflies
+└── root: Node
+    ├── fireflyNodes[0]
+    ├── fireflyNodes[1]
+    ├── ...
+    └── fireflyNodes[15]
+```
+
+Các đối tượng Node được khởi tạo một lần.
+
+Trong mỗi khung hình:
+
+1. Đọc thời gian và trạng thái ngày/đêm.
+2. Cập nhật ảnh hưởng của con trỏ.
+3. Tính vị trí từng con bằng sin/cos.
+4. Áp dụng dịch chuyển Burst nếu đang hoạt động.
+5. Tính độ sáng Pulse.
+6. Vẽ các vòng quầng sáng và lõi.
+
+Với `N` đom đóm và bán kính quầng sáng giới hạn nhỏ, số đối tượng cần xử lý trong mỗi khung là cố định.
+
+Phần cập nhật vị trí có độ phức tạp:
+
+`O(N)`
+
+Chi phí vẽ phụ thuộc số vòng sáng và số pixel của các hình tròn đặc.
+
+Không dùng `shadowBlur` hoặc tạo lại Node trong mỗi frame, giúp hạn chế chi phí xử lý không cần thiết.
+
+### 12. Kiểm thử
+
+Sử dụng Vitest với file:
+
+`tests/fireflies.test.ts`
+
+**Kiểm thử dữ liệu và hình học:**
+
+- Khởi tạo đúng 100 đom đóm: 40 quanh tán, 35 trên luống hoa, 25 rải khắp thế giới.
+- Cả 100 con đều xuất phát ở miệng hốc, bay tới vùng đích theo độ trễ riêng rồi lượn trong vùng đó.
+- Các Node con được tạo đầy đủ.
+- Tọa độ luôn là giá trị hữu hạn.
+- Vị trí thay đổi theo thời gian.
+- Layer được thiết lập đúng.
+
+**Kiểm thử hiển thị:**
+
+- Ban ngày không vẽ đom đóm.
+- Ban đêm thực hiện các lệnh vẽ hình tròn.
+- Giá trị Pulse nằm trong khoảng `[0, 1]`.
+- Độ hiển thị tăng theo `dayPhase`.
+
+**Kiểm thử tương tác:**
+
+- Ban ngày không tạo vùng nhận click.
+- Ban đêm có vùng hit-test.
+- Click chọn đúng đối tượng.
+- Click ban ngày không kích hoạt hiệu ứng.
+- Khi con trỏ đến gần, các đom đóm được chọn dịch chuyển về phía chuột.
+- Khi con trỏ rời xa, chúng trở lại quỹ đạo ban đầu.
+
+**Kiểm thử trực quan:**
+
+- Đom đóm xuất hiện trong cảnh ban đêm.
+- Bầy chuyển động tự nhiên.
+- Click khiến bầy tản ra.
+- Các con hội tụ trở lại sau hiệu ứng.
+- Một số con phản ứng với con trỏ chuột.
+
+Các lệnh kiểm tra:
+
+```bash
+npx vitest run tests/fireflies.test.ts
+npm test
+npm run build
+```
+
+### 13. Demo
+
+**Chế độ ban ngày:**
+
+`http://localhost:5173/?demo=scene&phase=day`
+
+Kết quả mong đợi:
+
+- Không thấy đom đóm.
+- Không thể click chọn bầy.
+- Không thực hiện lệnh vẽ đom đóm.
+
+**Chế độ ban đêm:**
+
+`http://localhost:5173/?demo=scene&phase=night`
+
+Kết quả đã quan sát:
+
+- Đom đóm xuất hiện quanh cây cổ thụ và nhà nấm.
+- Các con chuyển động theo quỹ đạo riêng.
+- Click vào bầy kích hoạt hiệu ứng tản ra.
+- Bầy hội tụ trở lại sau hiệu ứng.
+- Một số đom đóm dịch chuyển theo con trỏ.
+
+Các minh họa dự kiến:
+
+- `docs/images/fireflies/fireflies-night.gif`
+- `docs/images/fireflies/fireflies-day.png`
+
+### 14. Kết luận
+
+Issue #23 kết hợp các thuật toán raster, pha trộn màu và animation để tạo bầy đom đóm phát sáng có khả năng tương tác.
+
+Các điểm chính:
+
+- Midpoint Circle tạo hình lõi và quầng sáng.
+- Alpha Blending tạo hiệu ứng ánh sáng nhiều lớp.
+- Sin/Cos tạo chuyển động bay liên tục và khác pha.
+- Pulse tạo hiệu ứng nhấp nháy.
+- Smoothstep điều khiển độ hiển thị theo ngày/đêm.
+- Pointer Interaction tạo phản ứng nhẹ với con trỏ chuột.
+- Burst Animation tạo hiệu ứng tản bầy rồi hội tụ.
+- Polygon Hit-test hỗ trợ tương tác.
+- Node và SceneObject giúp tổ chức thành phần độc lập trong cảnh.
+
+Giải pháp sử dụng các phép toán đồ họa 2D đã triển khai sẵn trong dự án, không phụ thuộc vào hiệu ứng Canvas dựng sẵn, đồng thời đáp ứng mục tiêu minh họa thuật toán của 2D-Wonderworld.
+
 ## #20 — Đá ven hồ, sỏi & lau sậy
 
 File: `src/scene/rocks/rocks.ts` (đá, sỏi), `src/scene/rocks/reeds.ts` (lau sậy), `src/scene/rocks/index.ts` (`createRocks()`).
