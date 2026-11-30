@@ -104,7 +104,7 @@ src/
 | Biến đổi gộp | Cây, nhà nấm, bướm, hàng rào |
 | Bézier *(kiến thức mở rộng)* | Quỹ đạo bay của bướm (de Casteljau) |
 
-Bézier là phần mở rộng, chỉ dùng cho quỹ đạo bay của bướm.
+Bézier là phần mở rộng, chỉ dùng cho quỹ đạo bay của bướm. Quỹ đạo khép kín gồm 4 đoạn bậc 3, nối C¹; điểm và tiếp tuyến được tính bằng de Casteljau và đạo hàm giải tích (xem `docs/algorithms.md`, mục #22).
 
 ## Thành viên và phân công
 
