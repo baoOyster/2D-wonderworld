@@ -21,6 +21,14 @@ export interface Env {
   palette: Palette;
   /** Camera world → screen dùng chung của cảnh. */
   camera: Camera;
+  /**
+   * Vị trí con trỏ trong toạ độ world (SPEC #1, cập nhật 25/11), `null` khi
+   * chuột ra ngoài khung; `undefined` khi chưa có lớp input (#9).
+   *
+   * Vật **không** `interactive` (lau sậy, cỏ, cá…) chỉ phản ứng theo trường này:
+   * phản ứng phải tắt dần và trở về trạng thái cũ, không hiện nhãn hay panel.
+   */
+  pointer?: Vec2 | null;
 }
 
 /**
@@ -42,6 +50,13 @@ export interface UiActions {
 export interface ClickContext {
   env: Env;
   ui: UiActions;
+}
+
+/** Một mục vẽ trên mặt phẳng đất kèm điểm neo `y` tiếp đất (painter's algorithm). */
+export interface GroundDrawable {
+  /** Toạ độ `y` world tại điểm chân/rễ/đáy tiếp đất; nhỏ vẽ trước, lớn vẽ sau. */
+  readonly y: number;
+  draw(renderer: Renderer, env: Env): void;
 }
 
 /**
@@ -67,6 +82,8 @@ export interface SceneObject {
   update?(env: Env): void;
   /** Vẽ vật thể lên framebuffer qua `Renderer` (không dùng API Canvas). */
   draw(r: Renderer, env: Env): void;
+  /** Trả các mục con theo điểm neo `y` tiếp đất để sắp xếp cùng mặt phẳng đất. */
+  groundDrawables?(env: Env): readonly GroundDrawable[];
   /** Đa giác world-space để hit-test; bắt buộc khi `interactive: true`. */
   hitPolygons?(env: Env): readonly Vec2[][];
   /** Xử lý khi vật thể được bấm. */

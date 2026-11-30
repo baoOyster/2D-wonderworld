@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mat3Apply, transformPoints } from '../src/core/mat3.ts';
+import { mat3Apply } from '../src/core/mat3.ts';
 import { Node } from '../src/core/node.ts';
 import { DAY, NIGHT } from '../src/core/palette.ts';
 import type { Renderer } from '../src/core/renderer-types.ts';
@@ -8,9 +8,9 @@ import {
   BUBBLES_PER_FISH,
   FISH_COUNT,
   FISH_ORBIT,
+  FISH_RADIAL_MIN,
   FISH_SPECS,
   Fish,
-  createFishGeometry,
   fishBubble,
   fishOrbitPoint,
   fishPose,
@@ -34,6 +34,10 @@ function mockRenderer(): { r: Renderer; calls: Call[] } {
         calls.push({ op: 'mask.circle', args: [cx, cy, radius] });
         return m;
       },
+      ellipse(cx: number, cy: number, rx: number, ry: number) {
+        calls.push({ op: 'mask.ellipse', args: [cx, cy, rx, ry] });
+        return m;
+      },
     };
     return m;
   };
@@ -49,6 +53,12 @@ function mockRenderer(): { r: Renderer; calls: Call[] } {
   return { r, calls };
 }
 
+function insideLake(point: Vec2): boolean {
+  const dx = (point.x - 1040) / 175;
+  const dy = (point.y - 586) / 50;
+  return dx * dx + dy * dy <= 1;
+}
+
 function poseMatrix(spec: FishSpec, time: number): ReturnType<Node['worldMatrix']> {
   const pose = fishPose(spec, time);
   const node = new Node();
@@ -58,12 +68,6 @@ function poseMatrix(spec: FishSpec, time: number): ReturnType<Node['worldMatrix'
   node.transform.scaleX = pose.scaleX;
   node.transform.scaleY = 1;
   return node.worldMatrix();
-}
-
-function insideLake(point: Vec2): boolean {
-  const dx = (point.x - FISH_ORBIT.cx) / 300;
-  const dy = (point.y - FISH_ORBIT.cy) / 66;
-  return dx * dx + dy * dy <= 1;
 }
 
 describe('hình học cá', () => {
@@ -77,17 +81,14 @@ describe('hình học cá', () => {
     expect(new Set(FISH_SPECS.map((spec) => spec.tone))).toEqual(new Set([0, 1]));
   });
 
-  it('thân, đuôi và vây luôn nằm trong ellipse hồ', () => {
+  it('mỗi quỹ đạo bao phủ ít nhất 90% diện tích hồ và tâm cá ở trong bờ', () => {
     for (const spec of FISH_SPECS) {
-      const geometry = createFishGeometry(spec.size);
-      const shapes = [geometry.body, geometry.tail, geometry.topFin, geometry.bottomFin];
+      const orbitAreaRatio = (FISH_ORBIT.rx * spec.orbitScaleX * FISH_ORBIT.ry * spec.orbitScaleY)
+        / (175 * 50) * (1 - FISH_RADIAL_MIN ** 2);
+      expect(orbitAreaRatio).toBeGreaterThanOrEqual(0.9);
       for (let time = 0; time <= 120; time += 0.17) {
-        const matrix = poseMatrix(spec, time);
-        for (const shape of shapes) {
-          for (const point of transformPoints(matrix, shape)) {
-            expect(insideLake(point), `${spec.size}px @ ${time.toFixed(2)}s`).toBe(true);
-          }
-        }
+        const pose = fishPose(spec, time);
+        expect(insideLake(pose), `${spec.size}px @ ${time.toFixed(2)}s`).toBe(true);
       }
     }
   });

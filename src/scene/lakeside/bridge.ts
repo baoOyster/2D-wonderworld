@@ -1,19 +1,21 @@
 
+import { ellipsePolygon } from '../../core/mat3.ts';
 import { Node } from '../../core/node.ts';
 import { Layer } from '../layers.ts';
 import type { Vec2 } from '../../core/vec2.ts';
 import type {
   SceneObject,
   Env,
-  ClickContext
+  ClickContext,
+  GroundDrawable
 } from '../types.ts';
 import type { Renderer } from '../../core/renderer-types.ts';
 
 export const BRIDGE = {
-  leftX: 860,
-  rightX: 1120,
-  groundY: 520,
-  archHeight: 58,
+  leftX: 872,
+  rightX: 1208,
+  groundY: 555,
+  archHeight: 50,
   deckThickness: 12,
   railHeight: 40,
   plankCount: 20,
@@ -106,7 +108,7 @@ export function bridgePlanks(
 }
 
 /** Vị trí 7 trụ lan can. */
-export function bridgePosts(): BridgeSegment[] {
+export function bridgePosts(offsetY = 0): BridgeSegment[] {
   return Array.from(
     { length: BRIDGE.postCount },
     (_, i) => {
@@ -114,8 +116,8 @@ export function bridgePosts(): BridgeSegment[] {
       const p = bridgePoint(t);
 
       return {
-        a: { x: p.x, y: p.y + 2 },
-        b: { x: p.x, y: p.y - BRIDGE.railHeight }
+        a: { x: p.x, y: p.y + 2 + offsetY },
+        b: { x: p.x, y: p.y - BRIDGE.railHeight + offsetY }
       };
     }
   );
@@ -177,9 +179,17 @@ export class Bridge implements SceneObject {
 
   private elapsed = 0;
   private animating = false;
+  /** Neo ở mép dưới cùng của cụm đá neo đầu cầu (`groundY + 14 + ry 6`). */
+  private readonly drawables: readonly GroundDrawable[] = [
+    { y: BRIDGE.groundY + 20, draw: (r, env) => this.draw(r, env) }
+  ];
 
   constructor() {
     this.root.add(this.deckNode);
+  }
+
+  groundDrawables(): readonly GroundDrawable[] {
+    return this.drawables;
   }
 
   update(env: Env): void {
@@ -203,12 +213,22 @@ export class Bridge implements SceneObject {
   draw(r: Renderer, env: Env): void {
     const p = env.palette;
     const offset = this.deckNode.transform.y;
+    const centerX = (BRIDGE.leftX + BRIDGE.rightX) / 2;
+    const shadowRx = (BRIDGE.rightX - BRIDGE.leftX) * 0.38;
 
-    // 1. Bóng đổ trên mặt hồ
+    // 1. Bóng đổ trên mặt hồ và bóng tiếp đất ở hai đầu cầu
     const shadow = r.mask();
-    shadow.ellipse(990, 540, 125, 15);
+    shadow.ellipse(centerX, BRIDGE.groundY + 21, shadowRx, 12);
 
     r.shape(shadow, { fill: p.shadow });
+    r.ellipse(BRIDGE.leftX - 2, BRIDGE.groundY + BRIDGE.deckThickness + 2, 22, 6, p.shadow, true);
+    r.ellipse(BRIDGE.rightX + 2, BRIDGE.groundY + BRIDGE.deckThickness + 2, 22, 6, p.shadow, true);
+
+    // Trụ neo cố định hai đầu cầu xuống bờ đất
+    for (const endX of [BRIDGE.leftX, BRIDGE.rightX]) {
+      r.line(endX, BRIDGE.groundY + 2, endX, BRIDGE.groundY + BRIDGE.deckThickness + 3, p.ink, 9, 'bresenham');
+      r.line(endX, BRIDGE.groundY + 2, endX, BRIDGE.groundY + BRIDGE.deckThickness + 3, p.woodDark, 5, 'bresenham');
+    }
 
     // 2. Mặt cầu
     const deck = r.mask();
@@ -237,7 +257,8 @@ export class Bridge implements SceneObject {
     });
 
     // 4. Lan can: 7 trụ
-    for (const post of bridgePosts()) {
+    const posts = bridgePosts(offset);
+    for (const post of posts) {
       r.line(
         post.a.x, post.a.y,
         post.b.x, post.b.y,
@@ -273,21 +294,19 @@ export class Bridge implements SceneObject {
       const b = bridgePoint((i + 1) / BRIDGE.segments);
 
       r.line(
-        a.x, a.y - 34,
-        b.x, b.y - 34,
+        a.x, a.y - 34 + offset,
+        b.x, b.y - 34 + offset,
         p.ink, 5, 'bresenham'
       );
 
       r.line(
-        a.x, a.y - 34,
-        b.x, b.y - 34,
+        a.x, a.y - 34 + offset,
+        b.x, b.y - 34 + offset,
         p.wood, 3, 'bresenham'
       );
     }
 
     // 6. Giằng chéo lan can
-    const posts = bridgePosts();
-
     for (let i = 0; i < posts.length - 1; i++) {
       const a = posts[i];
       const b = posts[i + 1];
@@ -298,19 +317,38 @@ export class Bridge implements SceneObject {
         p.inkSoft, 1, 'bresenham'
       );
     }
+
+    // 7. Đá neo hai đầu cầu vào bờ trái và bờ phải
+    const anchorStones = [
+      { x: BRIDGE.leftX - 10, y: BRIDGE.groundY + 11, rx: 14, ry: 8 },
+      { x: BRIDGE.leftX + 5, y: BRIDGE.groundY + 14, rx: 10, ry: 6 },
+      { x: BRIDGE.rightX + 10, y: BRIDGE.groundY + 11, rx: 14, ry: 8 },
+      { x: BRIDGE.rightX - 5, y: BRIDGE.groundY + 14, rx: 10, ry: 6 },
+    ];
+    for (const st of anchorStones) {
+      const stMask = r.mask().polygon(ellipsePolygon(st.x, st.y, st.rx, st.ry, 14));
+      r.shape(stMask, {
+        fill: p.stone,
+        shade: p.stoneDark,
+        highlight: p.mushroomSpot,
+        outline: p.ink,
+        outlineWidth: 1.5
+      });
+    }
   }
 
   
 hitPolygons(_env: Env): Vec2[][] {
   const areas: Vec2[][] = [];
+  const offset = this.deckNode.transform.y;
 
   // 1. Mặt cầu
   areas.push(
-    bridgeDeckPolygon(this.deckNode.transform.y)
+    bridgeDeckPolygon(offset)
   );
 
   // 2. Các trụ lan can
-  const posts = bridgePosts();
+  const posts = bridgePosts(offset);
 
   for (const post of posts) {
     areas.push(
@@ -325,8 +363,8 @@ hitPolygons(_env: Env): Vec2[][] {
 
     areas.push(
       segmentHitPolygon(
-        { x: a.x, y: a.y - 34 },
-        { x: b.x, y: b.y - 34 },
+        { x: a.x, y: a.y - 34 + offset },
+        { x: b.x, y: b.y - 34 + offset },
         5
       )
     );

@@ -6,7 +6,10 @@ import { vec2, type Vec2 } from '../../core/vec2.ts';
 import { Layer } from '../layers.ts';
 import type { Env, SceneObject } from '../types.ts';
 
-export const FISH_ORBIT = { cx: 1010, cy: 600, rx: 220, ry: 36 } as const;
+export const FISH_ORBIT = { cx: 1040, cy: 586, rx: 173, ry: 49.5 } as const;
+export const FISH_RADIAL_MIN = 0.2;
+const LAKE_RX = 175;
+const LAKE_RY = 50;
 export const FISH_COUNT = 5;
 export const BUBBLES_PER_FISH = 2;
 
@@ -24,11 +27,11 @@ export interface FishSpec {
 }
 
 export const FISH_SPECS: readonly FishSpec[] = [
-  { size: 44, orbitScaleX: 0.95, orbitScaleY: 0.76, phase: 0.3, speed: 0.31, direction: 1, tone: 0, bob: 1.6, bubblePhase: 0.1, bubbleSpeed: 0.22 },
-  { size: 36, orbitScaleX: 1, orbitScaleY: 0.88, phase: 2.4, speed: 0.24, direction: -1, tone: 1, bob: 1.2, bubblePhase: 0.55, bubbleSpeed: 0.19 },
-  { size: 28, orbitScaleX: 0.84, orbitScaleY: 0.6, phase: 4.2, speed: 0.43, direction: 1, tone: 0, bob: 2, bubblePhase: 0.8, bubbleSpeed: 0.26 },
-  { size: 38, orbitScaleX: 0.9, orbitScaleY: 0.8, phase: 5.5, speed: 0.27, direction: -1, tone: 1, bob: 1.4, bubblePhase: 0.32, bubbleSpeed: 0.21 },
-  { size: 30, orbitScaleX: 0.76, orbitScaleY: 0.55, phase: 1.25, speed: 0.48, direction: 1, tone: 0, bob: 1.8, bubblePhase: 0.7, bubbleSpeed: 0.24 },
+  { size: 44, orbitScaleX: 0.99, orbitScaleY: 0.99, phase: 0.3, speed: 0.31, direction: 1, tone: 0, bob: 1.6, bubblePhase: 0.1, bubbleSpeed: 0.22 },
+  { size: 36, orbitScaleX: 1, orbitScaleY: 0.995, phase: 2.4, speed: 0.24, direction: -1, tone: 1, bob: 1.2, bubblePhase: 0.55, bubbleSpeed: 0.19 },
+  { size: 28, orbitScaleX: 0.995, orbitScaleY: 0.99, phase: 4.2, speed: 0.43, direction: 1, tone: 0, bob: 2, bubblePhase: 0.8, bubbleSpeed: 0.26 },
+  { size: 38, orbitScaleX: 0.99, orbitScaleY: 1, phase: 5.5, speed: 0.27, direction: -1, tone: 1, bob: 1.4, bubblePhase: 0.32, bubbleSpeed: 0.21 },
+  { size: 30, orbitScaleX: 0.995, orbitScaleY: 0.99, phase: 1.25, speed: 0.48, direction: 1, tone: 0, bob: 1.8, bubblePhase: 0.7, bubbleSpeed: 0.24 },
 ];
 
 export interface FishGeometry {
@@ -46,6 +49,7 @@ export interface FishPose {
   readonly y: number;
   readonly rotation: number;
   readonly scaleX: number;
+  readonly scale: number;
 }
 
 export interface FishBubble {
@@ -93,18 +97,33 @@ export function createFishGeometry(size: number): FishGeometry {
 
 export function fishOrbitPoint(spec: FishSpec, time: number): Vec2 {
   const theta = spec.phase + time * spec.speed * spec.direction;
-  const bob = Math.sin(time * 1.35 + spec.phase * 2) * spec.bob;
+  const radialPhase = time * 0.37 + spec.phase * 0.9;
+  const radial = FISH_RADIAL_MIN
+    + (1 - FISH_RADIAL_MIN) * (0.5 + 0.5 * Math.sin(radialPhase));
+  const bob = Math.sin(time * 1.35 + spec.phase * 2) * spec.bob * (1 - radial);
   return vec2(
-    FISH_ORBIT.cx + Math.cos(theta) * FISH_ORBIT.rx * spec.orbitScaleX,
-    FISH_ORBIT.cy + Math.sin(theta) * FISH_ORBIT.ry * spec.orbitScaleY + bob,
+    FISH_ORBIT.cx + Math.cos(theta) * FISH_ORBIT.rx * spec.orbitScaleX * radial,
+    FISH_ORBIT.cy + Math.sin(theta) * FISH_ORBIT.ry * spec.orbitScaleY * radial + bob,
   );
 }
 
 export function fishTangent(spec: FishSpec, time: number): Vec2 {
   const theta = spec.phase + time * spec.speed * spec.direction;
   const delta = spec.speed * spec.direction;
-  const x = -Math.sin(theta) * FISH_ORBIT.rx * spec.orbitScaleX * delta;
-  const y = Math.cos(theta) * FISH_ORBIT.ry * spec.orbitScaleY * delta;
+  const radialPhase = time * 0.37 + spec.phase * 0.9;
+  const radial = FISH_RADIAL_MIN
+    + (1 - FISH_RADIAL_MIN) * (0.5 + 0.5 * Math.sin(radialPhase));
+  const radialVelocity = (1 - FISH_RADIAL_MIN) * 0.5 * 0.37 * Math.cos(radialPhase);
+  const bobWave = Math.sin(time * 1.35 + spec.phase * 2);
+  const bobVelocity = spec.bob * (
+    1.35 * Math.cos(time * 1.35 + spec.phase * 2) * (1 - radial)
+    - bobWave * radialVelocity
+  );
+  const x = FISH_ORBIT.rx * spec.orbitScaleX
+    * (radialVelocity * Math.cos(theta) - radial * Math.sin(theta) * delta);
+  const y = FISH_ORBIT.ry * spec.orbitScaleY
+    * (radialVelocity * Math.sin(theta) + radial * Math.cos(theta) * delta)
+    + bobVelocity;
   const length = Math.hypot(x, y);
   return vec2(x / length, y / length);
 }
@@ -113,6 +132,9 @@ export function fishPose(spec: FishSpec, time: number): FishPose {
   const position = fishOrbitPoint(spec, time);
   const tangent = fishTangent(spec, time);
   const facingLeft = tangent.x < 0;
+  const radialPhase = time * 0.37 + spec.phase * 0.9;
+  const radial = FISH_RADIAL_MIN
+    + (1 - FISH_RADIAL_MIN) * (0.5 + 0.5 * Math.sin(radialPhase));
   return {
     x: position.x,
     y: position.y,
@@ -120,6 +142,8 @@ export function fishPose(spec: FishSpec, time: number): FishPose {
       ? Math.atan2(-tangent.y, -tangent.x)
       : Math.atan2(tangent.y, tangent.x),
     scaleX: facingLeft ? -1 : 1,
+    // Thu nhỏ theo khoảng hở đến bờ để toàn bộ sprite nằm trong mặt nước.
+    scale: Math.max(0, Math.min(1, ((1 - radial) * LAKE_RY) / (spec.size * 0.92))),
   };
 }
 
@@ -144,6 +168,12 @@ function applyPose(node: Node, pose: FishPose): void {
   node.transform.rotation = pose.rotation;
   node.transform.scaleX = pose.scaleX;
   node.transform.scaleY = 1;
+}
+
+function insideLake(point: Vec2): boolean {
+  const dx = (point.x - FISH_ORBIT.cx) / LAKE_RX;
+  const dy = (point.y - FISH_ORBIT.cy) / LAKE_RY;
+  return dx * dx + dy * dy <= 1;
 }
 
 export class Fish implements SceneObject {
@@ -177,12 +207,15 @@ export class Fish implements SceneObject {
 
   draw(r: Renderer, env: Env): void {
     const p = env.palette;
+    const lakeClip = r.mask().ellipse(FISH_ORBIT.cx, FISH_ORBIT.cy, LAKE_RX, LAKE_RY);
     for (let i = 0; i < this.specs.length; i++) {
       const spec = this.specs[i];
       const geometry = this.geometries[i];
       const pose = fishPose(spec, env.time);
       const node = this.roots[i];
       applyPose(node, pose);
+      node.transform.scaleX *= pose.scale;
+      node.transform.scaleY = pose.scale;
       const matrix = node.worldMatrix();
 
       const base = spec.tone === 0 ? p.fish : p.fishDark;
@@ -200,21 +233,29 @@ export class Fish implements SceneObject {
         highlight,
         outline: p.ink,
         outlineWidth: 1,
+        clip: lakeClip,
       });
 
-      r.polyline(transformPoints(matrix, geometry.gill), p.inkSoft, 1);
+      const gill = transformPoints(matrix, geometry.gill);
+      if (gill.every(insideLake)) r.polyline(gill, p.inkSoft, 1);
 
       const eye = mat3Apply(matrix, geometry.eye);
-      r.circle(eye.x, eye.y, geometry.eyeRadius, p.ink, true);
+      if (insideLake(eye) && pose.scale > 0.08) {
+        r.circle(eye.x, eye.y, geometry.eyeRadius * pose.scale, p.ink, true);
+      }
       const glint = mat3Apply(matrix, vec2(
         geometry.eye.x + geometry.eyeRadius * 0.42,
         geometry.eye.y - geometry.eyeRadius * 0.42,
       ));
-      r.circle(glint.x, glint.y, Math.max(0.55, geometry.eyeRadius * 0.34), p.mushroomSpot, true);
+      if (insideLake(glint) && pose.scale > 0.08) {
+        r.circle(glint.x, glint.y, Math.max(0.35, geometry.eyeRadius * 0.34 * pose.scale), p.mushroomSpot, true);
+      }
 
       for (let b = 0; b < BUBBLES_PER_FISH; b++) {
         const bubble = fishBubble(spec, b, env.time, pose);
-        r.circle(bubble.x, bubble.y, bubble.radius, withAlpha(p.waterHighlight, bubble.alpha), false);
+        if (insideLake(bubble) && pose.scale > 0.08) {
+          r.circle(bubble.x, bubble.y, bubble.radius, withAlpha(p.waterHighlight, bubble.alpha), false);
+        }
       }
     }
   }
