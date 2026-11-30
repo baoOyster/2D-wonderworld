@@ -15,6 +15,236 @@ chung. Mỗi issue cập nhật phần tương ứng ngay trong PR của mình.
 - [#9 — Input, hit-test & World](#9--input-hit-test--world)
 - [#5 — Palette ngày/đêm](#5--palette-ngàyđêm)
 - [#26 — Tích hợp toàn cảnh và cache raster](#26--tích-hợp-toàn-cảnh-và-cache-raster)
+- [Thuật toán bắt buộc](#thuật-toán-bắt-buộc)
+
+---
+
+## Thuật toán bắt buộc
+
+Mục này là bản tóm tắt theo checklist issue #27: mỗi thuật toán có ý tưởng,
+pseudo-code, file/hàm, vật thể dùng, độ phức tạp và giới hạn thực tế. Các mục
+`#2`–`#26` bên dưới đi sâu vào từng issue; đây là chỗ tra nhanh khi bảo vệ.
+
+### Ảnh minh hoạ
+
+| Nội dung | Ảnh |
+|---|---|
+| DDA, Bresenham, nét dày, Midpoint circle/ellipse | [![Raster](assets/algorithms/raster.png)](assets/algorithms/raster.png) |
+| Scanline fill, đa giác tự cắt, flood fill, viền mask | [![Fill](assets/algorithms/fill.png)](assets/algorithms/fill.png) |
+| Lưới toạ độ, chữ bitmap, camera 1×/2× | [![Primitives](assets/algorithms/primitives.png)](assets/algorithms/primitives.png) |
+| Cây, nhà nấm, hoa cỏ, hàng rào, lối đi | [![Midground](assets/algorithms/midground.png)](assets/algorithms/midground.png) |
+| Bướm Bézier, cánh ellipse, Node | [![Butterflies](assets/algorithms/butterflies.png)](assets/algorithms/butterflies.png) |
+| Toàn cảnh ngày/đêm | [Ngày](evidence/issue-26-day.png) · [Đêm](evidence/issue-26-night.png) |
+
+### DDA
+
+**Ý tưởng.** Chọn trục dài làm trục bước, mỗi bước tiến đúng 1 pixel; trục còn
+lại cộng một gia số thực rồi làm tròn khi vẽ.
+
+```text
+steps = max(|round(x1)-round(x0)|, |round(y1)-round(y0)|)
+x = x0; y = y0
+xi = (x1-x0)/steps; yi = (y1-y0)/steps
+for i = 0..steps:
+    plot(round(x), round(y))
+    x += xi; y += yi
+```
+
+| Mục | Nội dung |
+|---|---|
+| Cài đặt | `src/core/raster.ts` — `lineDDA`; `Renderer.line` chọn DDA khi được yêu cầu |
+| Vật thể | Ván cầu, gợn sóng hồ, cọng cỏ, một số nét trang trí: [ảnh](assets/algorithms/raster.png) · [toàn cảnh](evidence/issue-26-day.png) |
+| Độ phức tạp | `O(max(|dx|, |dy|))`, mỗi bước một phép cộng thực + làm tròn |
+| Giới hạn | Không khử răng cưa; toạ độ lẻ được làm tròn về pixel gần nhất; đường rất dài có thể lệch tích luỹ nhỏ. Trong cảnh chỉ dùng cho nét ngắn nên không đáng kể. |
+| Chi tiết | [#3 — Raster đường, tròn, ellipse](#3--raster-đường-tròn-ellipse) |
+
+### Bresenham
+
+**Ý tưởng.** Chỉ dùng số nguyên: sai số `p` quyết định bước sang ngang hay chéo,
+nhờ vậy không cần chia số thực.
+
+```text
+dx = |x1-x0|; dy = |y1-y0|; sx = sign(x1-x0); sy = sign(y1-y0)
+p = 2dy - dx
+for i = 0..dx:
+    plot(x, y)
+    if p < 0: p += 2dy
+    else: y += sy; p += 2(dy - dx)
+    x += sx
+```
+
+| Mục | Nội dung |
+|---|---|
+| Cài đặt | `src/core/raster.ts` — `lineBresenham`, `bresenhamPoints`, `thickLine`; `Renderer.line`/`polyline` |
+| Vật thể | Hàng rào, cành cây, râu bướm, đường đá, viền lá cỏ/lau sậy: [ảnh](assets/algorithms/raster.png) · [toàn cảnh](assets/algorithms/midground.png) |
+| Độ phức tạp | `O(max(|dx|, |dy|))`; `thickLine` là `O(L·w²)` với `L` độ dài, `w` độ dày (w nhỏ) |
+| Giới hạn | Không khử răng cưa; nét dày dùng stamp tròn nên hai đoạn nối có thể chồng pixel — `strokePolygon` có `Set` chống blend lặp ở đỉnh. |
+| Chi tiết | [#3 — Raster đường, tròn, ellipse](#3--raster-đường-tròn-ellipse) |
+
+### Midpoint Circle
+
+**Ý tưởng.** Duyệt 1/8 cung, dùng biến quyết định số nguyên để chọn điểm E/SE;
+8 điểm đối xứng được vẽ cùng lúc. Bản đặc dùng bề rộng từng dòng quét.
+
+```text
+x = 0; y = r; d = 1 - r
+while x <= y:
+    plot8(cx, cy, x, y)
+    if d < 0: d += 2x + 3
+    else: d += 2(x - y) + 5; y -= 1
+    x += 1
+```
+
+| Mục | Nội dung |
+|---|---|
+| Cài đặt | `src/core/raster.ts` — `circleMidpoint`, `circleSpans`; `Renderer.circle` |
+| Vật thể | Mặt trời/trăng, đốm nấm, nhụy hoa, đom đóm: [ảnh](assets/algorithms/raster.png) · [đêm](evidence/issue-26-night.png) |
+| Độ phức tạp | Viền `O(r)`; đặc `O(r²)` vì tô từng dòng quét |
+| Giới hạn | Chỉ hình tròn; bán kính làm tròn về số nguyên pixel; không khử răng cưa. Hình elip phải dùng Midpoint ellipse. |
+| Chi tiết | [#3 — Raster đường, tròn, ellipse](#3--raster-đường-tròn-ellipse) |
+
+### Midpoint Ellipse
+
+**Ý tưởng.** Chia elip thành hai vùng theo độ dốc; mỗi vùng cập nhật một biến
+quyết định số nguyên. Hệ số được nhân 4 để tránh phân số.
+
+```text
+vùng 1 (2·ry²·x < 2·rx²·y): x += 1; cập nhật p1
+vùng 2: y -= 1; cập nhật p2
+mỗi bước plot4(cx, cy, x, y)
+```
+
+| Mục | Nội dung |
+|---|---|
+| Cài đặt | `src/core/raster.ts` — `ellipseMidpoint`, `ellipseSpans`; `Renderer.ellipse` |
+| Vật thể | Mây, tán cây, hồ, mũ nấm, thân cá, cánh bướm, sỏi: [ảnh](assets/algorithms/raster.png) · [toàn cảnh](evidence/issue-26-day.png) |
+| Độ phức tạp | Viền `O(rx + ry)`; đặc `O(rx·ry)` |
+| Giới hạn | Elip trục song song; `rx`/`ry` bằng 0 được xử lý thành đoạn thẳng, âm thì bỏ qua. Không xoay elip; vật cần xoay dùng đa giác/`Node`. |
+| Chi tiết | [#3 — Raster đường, tròn, ellipse](#3--raster-đường-tròn-ellipse) |
+
+### Scanline Polygon Fill
+
+**Ý tưởng.** Với mỗi dòng quét `y + 0.5`, tìm giao điểm với các cạnh, sắp xếp,
+rồi tô từng cặp theo quy tắc even-odd. Khoảng half-open và bỏ cạnh ngang xử lý
+đỉnh/trùng khớp.
+
+```text
+for y in [minY..maxY]:
+    intersections = []
+    for mỗi cạnh không ngang:
+        nếu scanY nằm trong [low, high): thêm x giao
+    sort(intersections)
+    for từng cặp (i, i+1): fillSpan(y, left, right)
+```
+
+| Mục | Nội dung |
+|---|---|
+| Cài đặt | `src/core/fill.ts` — `polygonFill`, `strokePolygon`; `Renderer.polygon` |
+| Vật thể | Núi, thân cây, nhà nấm, đá, lá lau sậy, mặt cầu, thân/đuôi cá: [ảnh](assets/algorithms/fill.png) · [toàn cảnh](evidence/issue-26-day.png) |
+| Độ phức tạp | `O(H·E log E)` với `H` số dòng, `E` số cạnh; hiện `E` nhỏ (vài chục) nên nhanh |
+| Giới hạn | Tô đặc một màu, không khử răng cưa; đa giác tự cắt dùng even-odd nên vùng "trong" xen kẽ — đúng cho ngôi sao demo. |
+| Chi tiết | [#4 — Tô vùng & mask](#4--tô-vùng--mask) |
+
+### Flood Fill
+
+**Ý tưởng.** Lan từ pixel bắt đầu sang 4 hàng xóm, dừng khi gặp màu đích khác
+(`target`) hoặc màu biên (`boundary`). `visited` một byte/pixel và stack tường
+minh tránh đệ quy sâu.
+
+```text
+push(start)
+while stack not empty:
+    p = pop; paint(p)
+    for 4 hướng: nếu hợp lệ và chưa thăm: visited, push
+```
+
+| Mục | Nội dung |
+|---|---|
+| Cài đặt | `src/core/fill.ts` — `floodFill`; `Renderer.floodFill` |
+| Vật thể | Hốc cây phát sáng (viền ink dày, tô màu ấm bên trong): [ảnh](assets/algorithms/fill.png) · [toàn cảnh](evidence/issue-26-day.png) |
+| Độ phức tạp | `O(N)` pixel được tô; bộ nhớ `O(W·H)` cho `visited` + stack |
+| Giới hạn | 4 hướng (không 8 hướng); biên phải là màu đúng, không hỗ trợ biên mờ/khử răng cưa; `maxPixels` chặn vùng quá lớn. |
+| Chi tiết | [#4 — Tô vùng & mask](#4--tô-vùng--mask) |
+
+### Xử lý ký tự (font bitmap)
+
+**Ý tưởng.** Mỗi ký tự là bitmap 8×22 (cell) trong `font-data.ts`; chữ tiếng Việt
+được tách thành chữ cơ sở + dấu thanh + dấu mũ, ghép theo hàng. Chuỗi được
+chuẩn hoá NFC trước khi tra bảng.
+
+```text
+text = normalize('NFC')
+for char in text:
+    glyph = decompose(char) hoặc fallback '?'
+    blit(base) ; blit(tone/modifier theo hàng)
+    x += CELL_W * scale
+```
+
+| Mục | Nội dung |
+|---|---|
+| Cài đặt | `src/core/font.ts` — `drawText`, `measureText`, `decompose`; dữ liệu `src/core/font-data.ts` |
+| Vật thể | Tiêu đề/zoom/nhãn trong demo, panel thông tin, toolbar, overlay debug: [ảnh](assets/algorithms/primitives.png) |
+| Độ phức tạp | `O(số ký tự × số pixel glyph × scale²)`; scale là số nguyên |
+| Giới hạn | Font bitmap thủ công, không kerning/shaping; hỗ trợ bảng tiếng Việt dựng sẵn, ký tự lạ rơi về `?`; scale lẻ bị làm tròn xuống. |
+| Chi tiết | [#7 — Font bitmap tiếng Việt](#7--font-bitmap-tiếng-việt) |
+
+### Biến đổi 2D
+
+**Ý tưởng.** Ma trận 3×3 column-major biểu diễn tịnh tiến, quay, tỉ lệ; điểm
+được biến đổi bằng `M · [x, y, 1]`. Camera dùng `scale(RENDER_SCALE) ·
+translate(pan) · scale(zoom)`.
+
+```text
+local = T(x,y) · R(θ) · S(sx,sy)
+screen = RENDER_SCALE · pan · zoom · world
+```
+
+| Mục | Nội dung |
+|---|---|
+| Cài đặt | `src/core/mat3.ts` — `mat3Translate/Rotate/Scale/Multiply/Apply`; `src/core/camera.ts`; `src/core/node.ts` |
+| Vật thể | Camera zoom/pan, mây, bướm, hoa, lá, đèn nhà: [ảnh](assets/algorithms/primitives.png) · [bướm](assets/algorithms/butterflies.png) |
+| Độ phức tạp | `O(1)` mỗi điểm; `O(n)` cho `n` điểm; ma trận camera cache tới khi zoom/pan đổi |
+| Giới hạn | Chỉ tịnh tiến/quay/tỉ lệ (không shear); camera không xoay, zoom đều nên tròn/elip không méo; pan bị kẹp trong world. |
+| Chi tiết | [#6 — Biến đổi 2D](#6--biến-đổi-2d) |
+
+### Biến đổi gộp
+
+**Ý tưởng.** Mỗi bộ phận là một `Node` với transform local; ma trận world là
+tích từ gốc xuống `parent.worldMatrix() · localMatrix()`. Nhờ vậy xoay cây chỉ
+cần đổi góc ở một node, các lá/cành con đi theo.
+
+```text
+local(node)  = T · R · S
+world(node)  = parent ? parent.world · local : local
+p_world      = world(node) · p_local
+```
+
+| Mục | Nội dung |
+|---|---|
+| Cài đặt | `src/core/node.ts` — `Node.localMatrix`, `Node.worldMatrix`, `Node.add`; dùng ở `tree.ts`, `mushroom-house.ts`, `butterflies.ts`, `fence.ts` |
+| Vật thể | Cây cổ thụ (cành/tán), nhà nấm (mũ/cửa/đèn), bướm (4 cánh), hàng rào (trụ), lau sậy: [ảnh](assets/algorithms/midground.png) · [bướm](assets/algorithms/butterflies.png) |
+| Độ phức tạp | `O(depth)` mỗi lần lấy ma trận world; cây depth nhỏ (2–4), số node vài chục |
+| Giới hạn | `worldMatrix` tính lại theo cây (không cache dirty); thứ tự local cố định `T·R·S`; `Node.add` chặn tự thêm/vòng lặp. |
+| Chi tiết | [#6 — Biến đổi 2D](#6--biến-đổi-2d) · [#19 — Cầu gỗ...](#19--cầu-gỗ-dda-bresenham-polygon-fill-và-biến-đổi-2d) |
+
+### Bézier (kiến thức mở rộng)
+
+**Ý tưởng.** Bốn điểm neo tạo đường cong khép kín C¹ bằng control point kiểu
+Catmull–Rom; điểm trên cong tính bằng de Casteljau, tiếp tuyến bằng đạo hàm giải
+tích. Bướm bay theo tham số `u = frac(phase + speed·t)`.
+
+```text
+B(t) = (1-t)³P0 + 3(1-t)²tP1 + 3(1-t)t²P2 + t³P3
+B'(t) = 3(1-t)²(P1-P0) + 6(1-t)t(P2-P1) + 3t²(P3-P2)
+```
+
+| Mục | Nội dung |
+|---|---|
+| Cài đặt | `src/scene/effects/butterflies.ts` — `buildClosedCubicPath`, `bezierPoint`, `bezierTangent`, `pathPoint`, `pathTangent` |
+| Vật thể | 10 con bướm quanh cụm hoa trái/mép tán: [ảnh](assets/algorithms/butterflies.png) · [toàn cảnh](evidence/issue-26-day.png) |
+| Độ phức tạp | `O(1)` mỗi điểm/tiếp tuyến cho một đoạn bậc 3; 4 đoạn, 10 bướm mỗi khung |
+| Giới hạn | Tham số hoá theo `t`, không theo độ dài cung nên tốc độ thay đổi theo độ cong; là phần mở rộng, không nằm trong 7 chương bắt buộc. |
+| Chi tiết | [#22 — Bướm: cánh ellipse, gập cánh và quỹ đạo Bézier](#22--bướm-cánh-ellipse-gập-cánh-và-quỹ-đạo-bézier) |
 
 ---
 

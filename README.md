@@ -6,6 +6,16 @@ Một góc rừng cổ tích 2D, hiển thị Full HD 1920×1080: cây cổ th�
 
 > **Mọi hình ảnh trong cảnh đều do thuật toán của nhóm vẽ ra từng pixel** lên `Framebuffer`. Canvas chỉ dùng `putImageData` để hiển thị. Không dùng `ctx.arc`, `ctx.fillRect`, `ctx.lineTo`, `ctx.fillText`, `ctx.drawImage`… cho thế giới.
 
+## Cảnh thật trong chương trình
+
+| Ngày | Đêm |
+|---|---|
+| ![Cảnh ngày](docs/evidence/issue-26-day.png) | ![Cảnh đêm](docs/evidence/issue-26-night.png) |
+
+Ảnh chụp từ bản build production, backing store 1920×1080. Ảnh minh hoạ từng
+thuật toán nằm trong [docs/assets/algorithms](docs/assets/algorithms); ảnh
+ngày/đêm và zoom 3× nằm trong [docs/evidence](docs/evidence).
+
 ## Định hướng hình ảnh
 
 Ảnh dưới đây là **ảnh mẫu do AI tạo** để thống nhất bố cục, bảng màu và không khí. Đây **không phải** ảnh chụp chương trình và **không được** đưa vào chương trình. Cảnh thật sẽ được dựng lại ở mức giản lược bằng DDA, Bresenham, Midpoint, tô scanline, flood fill và biến đổi 2D.
@@ -25,12 +35,18 @@ Bố cục chính thức (toạ độ từng vật thể): [docs/reference/layou
 ## Chạy dự án
 
 ```bash
-npm install
+npm ci            # cài đúng lockfile (máy sạch)
 npm run dev       # chạy dev server
 npm run build     # kiểm tra TypeScript + build
 npm run preview   # chạy bản build
-npm test          # Vitest (bổ sung ở #2)
+npm test          # Vitest
 ```
+
+Đã thử `npm ci && npm run dev` trên Node 25.1.0 / macOS. Ở Node 25, `npm ci`
+cảnh báo `EBADENGINE` cho Vitest (dải hỗ trợ là 22.12+ LTS, 24 hoặc ≥26) nhưng
+cài đặt, dev server, build và test vẫn chạy; nên dùng Node LTS nếu muốn hết
+cảnh báo. Nếu chỉ muốn cài nhanh trong lúc phát triển, `npm install` cũng dùng
+cùng lockfile.
 
 ### Trang chính và trang demo
 
@@ -104,20 +120,36 @@ cách đo ở [docs/algorithms.md § #26](docs/algorithms.md#26--tích-hợp-to�
 
 ## Thuật toán → ứng dụng
 
-| Thuật toán | Ứng dụng trong cảnh |
-|---|---|
-| DDA | Ván cầu, gợn sóng hồ, cọng cỏ |
-| Bresenham | Hàng rào, cành cây, râu bướm, đường đá, viền lá cỏ và lá lau sậy |
-| Midpoint đường tròn | Mặt trời/trăng, đốm nấm, nhụy hoa, đom đóm |
-| Midpoint elip | Mây, tán cây, hồ, mũ nấm, thân cá, cánh bướm, sỏi |
-| Tô scanline | Núi, thân cây, nhà nấm, đá, lá lau sậy, mặt cầu |
-| Flood fill | Hốc cây phát sáng |
-| Xử lý ký tự | Font bitmap tự cài đặt, ghép dấu tiếng Việt |
-| Biến đổi 2D | Mây, bướm, hoa, camera |
-| Biến đổi gộp | Cây, nhà nấm, bướm, hàng rào, lau sậy (quay quanh gốc) |
-| Bézier *(kiến thức mở rộng)* | Quỹ đạo bay của bướm (de Casteljau) |
+Mỗi dòng có link file/hàm và ảnh thật của chương trình. Ảnh chi tiết + pseudo-code
+nằm ở [docs/algorithms.md § Thuật toán bắt buộc](docs/algorithms.md#thuật-toán-bắt-buộc).
 
-Bézier là phần mở rộng, chỉ dùng cho quỹ đạo bay của bướm. Quỹ đạo khép kín gồm 4 đoạn bậc 3, nối C¹; điểm và tiếp tuyến được tính bằng de Casteljau và đạo hàm giải tích (xem `docs/algorithms.md`, mục #22).
+| Thuật toán | File/hàm chính | Vật thể dùng + ảnh thật | Chi tiết |
+|---|---|---|---|
+| DDA | `src/core/raster.ts` — `lineDDA`; `src/core/renderer.ts` — `line` | Ván cầu, gợn sóng hồ, cọng cỏ — [ảnh](docs/assets/algorithms/raster.png) · [toàn cảnh](docs/evidence/issue-26-day.png) | [DDA](docs/algorithms.md#dda) |
+| Bresenham | `src/core/raster.ts` — `lineBresenham`, `thickLine`, `bresenhamPoints` | Hàng rào, cành cây, râu bướm, đường đá, viền lá cỏ/lau sậy — [ảnh](docs/assets/algorithms/raster.png) · [midground](docs/assets/algorithms/midground.png) | [Bresenham](docs/algorithms.md#bresenham) |
+| Midpoint đường tròn | `src/core/raster.ts` — `circleMidpoint`; `src/core/renderer.ts` — `circle` | Mặt trời/trăng, đốm nấm, nhụy hoa, đom đóm — [ảnh](docs/assets/algorithms/raster.png) · [đêm](docs/evidence/issue-26-night.png) | [Midpoint Circle](docs/algorithms.md#midpoint-circle) |
+| Midpoint elip | `src/core/raster.ts` — `ellipseMidpoint`; `src/core/renderer.ts` — `ellipse` | Mây, tán cây, hồ, mũ nấm, thân cá, cánh bướm, sỏi — [ảnh](docs/assets/algorithms/raster.png) · [toàn cảnh](docs/evidence/issue-26-day.png) | [Midpoint Ellipse](docs/algorithms.md#midpoint-ellipse) |
+| Tô scanline | `src/core/fill.ts` — `polygonFill`, `strokePolygon` | Núi, thân cây, nhà nấm, đá, lá lau sậy, mặt cầu, thân/đuôi cá — [ảnh](docs/assets/algorithms/fill.png) | [Scanline Fill](docs/algorithms.md#scanline-polygon-fill) |
+| Flood fill | `src/core/fill.ts` — `floodFill` | Hốc cây phát sáng — [ảnh](docs/assets/algorithms/fill.png) · [toàn cảnh](docs/evidence/issue-26-day.png) | [Flood Fill](docs/algorithms.md#flood-fill) |
+| Xử lý ký tự | `src/core/font.ts` — `drawText`, `measureText`, `decompose`; `src/core/font-data.ts` | Font bitmap tự cài đặt, ghép dấu tiếng Việt, panel/toolbar — [ảnh](docs/assets/algorithms/primitives.png) | [Font bitmap](docs/algorithms.md#xử-lý-ký-tự-font-bitmap) |
+| Biến đổi 2D | `src/core/mat3.ts`; `src/core/camera.ts`; `src/core/node.ts` | Camera zoom/pan, mây, bướm, hoa, lá, đèn nhà — [ảnh](docs/assets/algorithms/primitives.png) · [bướm](docs/assets/algorithms/butterflies.png) | [Biến đổi 2D](docs/algorithms.md#biến-đổi-2d) |
+| Biến đổi gộp | `src/core/node.ts` — `Node.localMatrix`, `Node.worldMatrix`; `src/core/mat3.ts` — `mat3Multiply` | Cây, nhà nấm, bướm, hàng rào, lau sậy (quay quanh gốc) — [ảnh](docs/assets/algorithms/midground.png) · [bướm](docs/assets/algorithms/butterflies.png) | [Biến đổi gộp](docs/algorithms.md#biến-đổi-gộp) |
+| Bézier *(kiến thức mở rộng)* | `src/scene/effects/butterflies.ts` — `buildClosedCubicPath`, `bezierPoint`, `pathPoint` | Quỹ đạo bay của bướm (de Casteljau) — [ảnh](docs/assets/algorithms/butterflies.png) | [Bézier](docs/algorithms.md#bézier-kiến-thức-mở-rộng) |
+
+Bézier là phần mở rộng, chỉ dùng cho quỹ đạo bay của bướm. Quỹ đạo khép kín gồm
+4 đoạn bậc 3, nối C¹; điểm và tiếp tuyến được tính bằng de Casteljau và đạo hàm
+giải tích (xem `docs/algorithms.md`, mục #22).
+
+## Tài liệu
+
+- [docs/algorithms.md](docs/algorithms.md) — ý tưởng, pseudo-code, file/hàm, độ
+  phức tạp, giới hạn và số đo hiệu năng thật.
+- [docs/report.md](docs/report.md) — báo cáo tổng hợp: thiết kế, cài đặt, kết
+  quả, hạn chế, hướng phát triển, phân công.
+- [docs/slides-outline.md](docs/slides-outline.md) — 12 slide, demo script 3–5
+  phút và bộ câu hỏi dự kiến.
+- [docs/assets/algorithms](docs/assets/algorithms) — ảnh minh hoạ từng thuật
+  toán; [docs/evidence](docs/evidence) — ảnh toàn cảnh ngày/đêm/zoom 3×.
 
 ## Thành viên và phân công
 
