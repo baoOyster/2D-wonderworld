@@ -29,17 +29,90 @@ export class Framebuffer {
   /** Tô toàn bộ framebuffer bằng một màu (không trộn alpha). */
   clear(color: RGBA): void {
     const value = color >>> 0;
+    const data = this.data;
+    if (value === 0) {
+      data.fill(0);
+      return;
+    }
     const r = (value >>> 24) & 0xff;
     const g = (value >>> 16) & 0xff;
     const b = (value >>> 8) & 0xff;
     const a = value & 0xff;
-    const data = this.data;
 
     for (let i = 0; i < data.length; i += 4) {
       data[i] = r;
       data[i + 1] = g;
       data[i + 2] = b;
       data[i + 3] = a;
+    }
+  }
+
+  /** Chép nguyên pixel từ framebuffer cùng kích thước (lớp cache đục). */
+  copyFrom(source: Framebuffer): void {
+    if (source.width !== this.width || source.height !== this.height) {
+      throw new RangeError('Framebuffer: copyFrom cần cùng kích thước');
+    }
+    this.data.set(source.data);
+  }
+
+  /**
+   * Trộn vùng `[x0..x1] × [y0..y1]` của `source` lên framebuffer theo
+   * source-over, dùng cho lớp raster cache trong suốt.
+   *
+   * Vùng mặc định là toàn bộ framebuffer; toạ độ được kẹp theo biên.
+   */
+  blendFrom(
+    source: Framebuffer,
+    x0 = 0,
+    y0 = 0,
+    x1 = this.width - 1,
+    y1 = this.height - 1,
+  ): void {
+    if (source.width !== this.width || source.height !== this.height) {
+      throw new RangeError('Framebuffer: blendFrom cần cùng kích thước');
+    }
+    const left = Math.max(0, x0);
+    const top = Math.max(0, y0);
+    const right = Math.min(this.width - 1, x1);
+    const bottom = Math.min(this.height - 1, y1);
+    if (left > right || top > bottom) return;
+
+    const src = source.data;
+    const dst = this.data;
+    const width = this.width;
+    for (let y = top; y <= bottom; y++) {
+      let i = (y * width + left) * 4;
+      for (let x = left; x <= right; x++, i += 4) {
+        const sa = src[i + 3];
+        if (sa === 0) continue;
+        if (sa === 255) {
+          dst[i] = src[i];
+          dst[i + 1] = src[i + 1];
+          dst[i + 2] = src[i + 2];
+          dst[i + 3] = 255;
+          continue;
+        }
+
+        const da = dst[i + 3];
+        if (da === 0) {
+          dst[i] = src[i];
+          dst[i + 1] = src[i + 1];
+          dst[i + 2] = src[i + 2];
+          dst[i + 3] = sa;
+          continue;
+        }
+
+        const srcA = sa / 255;
+        const dstA = da / 255;
+        const outA = srcA + dstA * (1 - srcA);
+        const invOutA = 1 / outA;
+        const srcWeight = srcA * invOutA;
+        const dstWeight = dstA * (1 - srcA) * invOutA;
+        dst[i] = Math.round(src[i] * srcWeight + dst[i] * dstWeight);
+        dst[i + 1] = Math.round(src[i + 1] * srcWeight + dst[i + 1] * dstWeight);
+        dst[i + 2] = Math.round(src[i + 2] * srcWeight + dst[i + 2] * dstWeight);
+        dst[i + 3] = Math.round(outA * 255);
+      }
     }
   }
 

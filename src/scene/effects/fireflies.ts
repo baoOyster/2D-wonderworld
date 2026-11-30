@@ -19,9 +19,9 @@ export interface FireflyData {
   emergeDelay?: number;
 }
 
-const FIREFLY_COUNT = 100;
-const CANOPY_COUNT = 40;
-const FLOWER_COUNT = 35;
+const FIREFLY_COUNT = 72;
+const CANOPY_COUNT = 30;
+const FLOWER_COUNT = 25;
 const WORLD_COUNT = FIREFLY_COUNT - CANOPY_COUNT - FLOWER_COUNT;
 const EMERGE_DURATION = 1.7;
 const EMERGE_STAGGER = 0.01;
@@ -153,7 +153,7 @@ export class Fireflies implements SceneObject {
   readonly id = 'fireflies';
   readonly name = 'Đom đóm';
   readonly description =
-    '100 đom đóm bay khắp thế giới, tập trung quanh tán cây và luống hoa.';
+    '72 đom đóm bay khắp thế giới, tập trung quanh tán cây và luống hoa.';
   readonly algorithms = [
     'Midpoint Circle',
     'Alpha Blending',

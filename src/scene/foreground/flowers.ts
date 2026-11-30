@@ -254,7 +254,7 @@ export class Flowers implements SceneObject {
   /** Vùng bắt chuột gọn quanh từng bông, theo đúng transform lay hiện tại. */
   hitPolygons(env: Env): Vec2[][] {
     this.update(env);
-    return this.specs.map((flower, i) => {
+    return this.specs.map((_flower, i) => {
       const matrix = this.nodes[i].worldMatrix();
       const geometry = this.geo[i];
       const points = [

@@ -10,6 +10,11 @@ export interface Scene {
   update(dt: number, time: number): void;
   draw(renderer: Renderer): void;
   drawOverlay?(renderer: Renderer): void;
+  /**
+   * `true` nếu `draw` luôn phủ kín framebuffer (ví dụ lớp trời cache). Engine
+   * bỏ qua bước tô nền để tiết kiệm một lượt quét toàn màn hình mỗi khung.
+   */
+  readonly opaqueBackground?: boolean;
 }
 
 /** Tạo renderer cho framebuffer; `overlay = true` là lớp UI không zoom/pan. */
@@ -124,7 +129,7 @@ export class Engine {
     if (updates === MAX_UPDATES_PER_FRAME) this.accumulator = 0;
 
     const startedAt = performance.now();
-    this.world.begin(this.clearColor);
+    this.world.begin(this.scene?.opaqueBackground ? null : this.clearColor);
     if (this.scene) {
       this.scene.draw(this.world);
       this.scene.drawOverlay?.(this.overlay);

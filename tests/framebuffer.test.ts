@@ -114,3 +114,32 @@ describe('Framebuffer', () => {
     expect(() => new Framebuffer(1.5, 10)).toThrow(RangeError);
   });
 });
+
+describe('Framebuffer cache composite', () => {
+  it('copyFrom chép nguyên pixel và từ chối khác kích thước', () => {
+    const source = new Framebuffer(4, 3);
+    source.clear(pack(9, 8, 7, 255));
+    const target = new Framebuffer(4, 3);
+    target.copyFrom(source);
+    expect(target.getPixel(0, 0)).toBe(pack(9, 8, 7, 255));
+    expect(target.getPixel(3, 2)).toBe(pack(9, 8, 7, 255));
+    expect(() => target.copyFrom(new Framebuffer(2, 2))).toThrow(RangeError);
+  });
+
+  it('blendFrom chỉ trộn vùng cho trước, bỏ pixel trong suốt', () => {
+    const source = new Framebuffer(4, 4);
+    source.setPixel(1, 1, rgba('#ff0000', 0.5));
+    const target = new Framebuffer(4, 4);
+    target.clear(pack(0, 0, 255, 255));
+
+    target.blendFrom(source, 0, 0, 3, 3);
+
+    expect(target.getPixel(0, 0)).toBe(pack(0, 0, 255, 255));
+    const mixed = target.getPixel(1, 1);
+    expect(mixed >>> 24).toBe(128);
+    expect((mixed >>> 16) & 0xff).toBe(0);
+    expect((mixed >>> 8) & 0xff).toBe(127);
+    expect(mixed & 0xff).toBe(0xff);
+    expect(() => target.blendFrom(new Framebuffer(2, 2))).toThrow(RangeError);
+  });
+});

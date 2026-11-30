@@ -18,6 +18,7 @@ import { Node } from '../../core/node.ts';
 import type { Palette } from '../../core/palette.ts';
 import { createRng } from '../../core/rng.ts';
 import { vec2, type Vec2 } from '../../core/vec2.ts';
+import type { Env } from '../types.ts';
 
 // ---------------------------------------------------------------------------
 // Hợp đồng vẽ (tạm thời)
@@ -536,8 +537,6 @@ export class AncientTree {
   /** Đặt góc xoay theo thời gian. Thân đứng yên; tán lay rất nhẹ. */
   update(env: Pick<TreeEnv, 'time' | 'pointer'>): void {
     const t = env.time;
-    // Làm tròn góc theo bước SWAY_STEP (0,0005 rad, đầu cành xa nhất dời < 0,5 px mỗi bước):
-    // mắt không thấy khác, nhưng renderer dùng lại được hình đã vẽ của các bước trước
     const q = (a: number): number => Math.round(a / SWAY_STEP) * SWAY_STEP;
     const pointer = env.pointer;
     let pointerTilt = 0;
@@ -553,6 +552,19 @@ export class AncientTree {
     this.clusters.forEach((node, i) => {
       node.transform.rotation = q(SWAY_AMPLITUDE * 0.5 * Math.sin(t * SWAY_SPEED * 1.6 + this.phases[i]));
     });
+  }
+
+  /**
+   * Khoá cache raster 6 fps. Góc lay đã làm tròn 0,0005 rad nên cắt khung
+   * theo thời gian không làm hình giật; con trỏ lượng tử 8 px để tương tác
+   * vẫn phản hồi.
+   */
+  rasterKey(env: Env): number {
+    const pointer = env.pointer ?? null;
+    const frame = Math.floor(env.time * 6);
+    const px = pointer ? Math.round(pointer.x / 8) : -1;
+    const py = pointer ? Math.round(pointer.y / 8) : -1;
+    return ((frame * 1024 + px + 1) * 1024 + py + 1) * 16 + Math.round(env.dayPhase * 15);
   }
 
   // --- Hình học world (áp transform hiện tại) ------------------------------

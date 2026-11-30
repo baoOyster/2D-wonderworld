@@ -1,3 +1,7 @@
+:root {
+  color-scheme: dark;
+}
+
 html,
 body {
   width: 100%;
@@ -27,4 +31,6 @@ body {
   aspect-ratio: 16 / 9;
   object-fit: contain;
   background: #000;
+  touch-action: none;
+  user-select: none;
 }

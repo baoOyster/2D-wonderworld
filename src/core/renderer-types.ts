@@ -49,8 +49,8 @@ export interface ShapeStyle {
  * raster/fill/font/mask. Mọi bán kính, độ dày và vị trí đều tính theo world.
  */
 export interface Renderer {
-  /** Xoá framebuffer bằng `clearColor` và bắt đầu một khung mới. */
-  begin(clearColor: RGBA): void;
+  /** Xoá framebuffer bằng `clearColor` (`null` = chỉ bắt đầu khung) và trả mask pool về đầu. */
+  begin(clearColor: RGBA | null): void;
 
   line(
     x0: number,

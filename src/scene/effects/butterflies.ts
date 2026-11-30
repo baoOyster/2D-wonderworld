@@ -1,8 +1,8 @@
 import { lerpColor, withAlpha } from '../../core/color.ts';
-import { ellipsePolygon, mat3Apply, transformPoints, type Mat3 } from '../../core/mat3.ts';
+import { ellipsePolygon, mat3Apply, transformPoints } from '../../core/mat3.ts';
 import { Node } from '../../core/node.ts';
 import type { Palette } from '../../core/palette.ts';
-import type { Renderer, WorldMask } from '../../core/renderer-types.ts';
+import type { Renderer } from '../../core/renderer-types.ts';
 import { vec2, type Vec2 } from '../../core/vec2.ts';
 import { Layer } from '../layers.ts';
 import type { Env, SceneObject } from '../types.ts';

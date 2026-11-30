@@ -16,6 +16,8 @@ export class Sky implements SceneObject {
   readonly description = 'Bầu trời chuyển sắc theo chu kỳ ngày và đêm.';
   readonly algorithms = ['Scanline polygon fill', 'Nội suy màu'];
   readonly layer = Layer.SKY; readonly interactive = false;
+  readonly cacheStatic = true;
+  readonly cacheOpaque = true;
   draw(r: Renderer, env: Env): void {
     for (const band of BANDS) {
       const t = band.y / WORLD_H;

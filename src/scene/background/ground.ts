@@ -24,6 +24,7 @@ export class Ground implements SceneObject {
   readonly description = 'Mặt đất gợn nhẹ nối chân rừng với tiền cảnh.';
   readonly algorithms = ['Scanline polygon fill', 'Seeded geometry'];
   readonly layer = Layer.GROUND; readonly interactive = false;
+  readonly cacheStatic = true;
   draw(r: Renderer, env: Env): void {
     r.polygon(GROUND, env.palette.ground);
     r.polygon(RIDGE, env.palette.groundDark);

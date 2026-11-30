@@ -58,6 +58,7 @@ export class Forest implements SceneObject {
   readonly description = 'Hai lớp cây xa gần làm nền cho khu rừng cổ tích.';
   readonly algorithms = ['Polygon fill', 'Silhouette', 'Seeded RNG'];
   readonly layer = Layer.FOREST_FAR; readonly interactive = false;
+  readonly cacheStatic = true;
   draw(r: Renderer, env: Env): void {
     for (const tree of FAR_TREES) {
       r.polygon(tree.trunk, env.palette.forestFar);

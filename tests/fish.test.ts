@@ -17,7 +17,7 @@ import {
   fishTangent,
   type FishSpec,
 } from '../src/scene/lakeside/fish.ts';
-import { createLakesideObjects } from '../src/scene/lakeside/index.ts';
+import { createLakeside } from '../src/scene/lakeside/index.ts';
 import { Layer } from '../src/scene/layers.ts';
 
 type Call = { op: string; args: unknown[] };
@@ -144,8 +144,8 @@ describe('hình học cá', () => {
     expect(fish.interactive).toBe(true);
   });
 
-  it('createLakesideObjects đăng ký cá cùng cầu', () => {
-    const ids = createLakesideObjects().map((object) => object.id);
+  it('createLakeside đăng ký cá cùng cầu', () => {
+    const ids = createLakeside().map((object) => object.id);
     expect(ids).toContain('fish');
     expect(ids).toContain('bridge');
   });

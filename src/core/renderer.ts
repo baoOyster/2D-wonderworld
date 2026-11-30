@@ -224,8 +224,8 @@ export class Renderer implements RendererApi {
     this.camera = camera;
   }
 
-  begin(clearColor: RGBA): void {
-    this.framebuffer.clear(clearColor);
+  begin(clearColor: RGBA | null): void {
+    if (clearColor !== null) this.framebuffer.clear(clearColor);
     this.maskCursor = 0;
   }
 

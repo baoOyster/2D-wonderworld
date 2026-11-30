@@ -7,6 +7,15 @@ interface SortEntry {
   readonly order: number;
 }
 
+/** Hook cho `World` chèn cache raster vào giữa thứ tự vẽ. */
+export interface DrawHooks {
+  /**
+   * Vẽ cả nhóm ground đã sắp theo y. Trả `true` nếu đã vẽ (cache), `false` để
+   * `drawSceneObjects` vẽ từng mục như thường.
+   */
+  drawGround?(items: readonly GroundDrawable[], renderer: Renderer, env: Env): boolean;
+}
+
 function isDeferredGroundObject(obj: SceneObject): boolean {
   const isGroundLayer = obj.layer >= Layer.FLOWER && obj.layer <= Layer.RABBIT;
   const isLakesideDepthLayer = obj.layer === Layer.ROCK || obj.layer === Layer.BRIDGE;
@@ -26,14 +35,17 @@ export function drawSceneObjects(
   objects: readonly SceneObject[],
   renderer: Renderer,
   env: Env,
+  hooks?: DrawHooks,
 ): void {
   let groundEntries: SortEntry[] = [];
 
   const flushGround = (): void => {
     if (groundEntries.length === 0) return;
     groundEntries.sort((a, b) => a.item.y - b.item.y || a.order - b.order);
-    for (const entry of groundEntries) {
-      entry.item.draw(renderer, env);
+    const items = groundEntries.map((entry) => entry.item);
+    const cached = hooks?.drawGround?.(items, renderer, env) === true;
+    if (!cached) {
+      for (const item of items) item.draw(renderer, env);
     }
     groundEntries = [];
   };
