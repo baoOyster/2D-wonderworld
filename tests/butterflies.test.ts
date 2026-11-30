@@ -122,8 +122,8 @@ describe('đường bay Bézier khép kín', () => {
 });
 
 describe('bay và gập cánh', () => {
-  it('3 con bướm lệch pha, bay kín vòng và hướng theo tiếp tuyến', () => {
-    expect(BUTTERFLY_COUNT).toBe(3);
+  it('10 con bướm lệch pha, bay kín vòng và hướng theo tiếp tuyến', () => {
+    expect(BUTTERFLY_COUNT).toBe(10);
     for (const spec of BUTTERFLY_SPECS) {
       const smooth: ButterflySpec = { ...spec, bob: 0 };
       for (let time = 0; time <= 20; time += 0.31) {
@@ -191,7 +191,7 @@ describe('vẽ bướm', () => {
     butterflies.draw(r, { time: 2.4, dayPhase: 0, palette: DAY } as never);
 
     const shapes = calls.filter((call) => call.op === 'shape');
-    expect(shapes.length).toBeGreaterThanOrEqual(BUTTERFLY_COUNT * 9);
+    expect(shapes.length).toBeGreaterThanOrEqual(BUTTERFLY_COUNT * 3);
     const styles = shapes.map((call) => call.args[1] as { fill: number; outline?: number; clip?: unknown });
     for (const style of styles) {
       expect(Number.isFinite(style.fill)).toBe(true);

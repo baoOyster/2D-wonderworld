@@ -1,4 +1,4 @@
-import { lerpColor } from '../../core/color.ts';
+import { lerpColor, withAlpha } from '../../core/color.ts';
 import { ellipsePolygon, mat3Apply, transformPoints, type Mat3 } from '../../core/mat3.ts';
 import { Node } from '../../core/node.ts';
 import type { Palette } from '../../core/palette.ts';
@@ -7,7 +7,7 @@ import { vec2, type Vec2 } from '../../core/vec2.ts';
 import { Layer } from '../layers.ts';
 import type { Env, SceneObject } from '../types.ts';
 
-export const BUTTERFLY_COUNT = 3;
+export const BUTTERFLY_COUNT = 10;
 
 export const BUTTERFLY_PATH_POINTS: readonly Vec2[] = [
   vec2(150, 552),
@@ -59,13 +59,20 @@ export interface ButterflySpec {
   readonly offset: Vec2;
   readonly bob: number;
   readonly flapPhase: number;
-  readonly tone: 0 | 1 | 2;
+  readonly tone: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 }
 
 export const BUTTERFLY_SPECS: readonly ButterflySpec[] = [
-  { size: 1.05, phase: 0.04, speed: 0.13, pathScale: 1, offset: vec2(0, 0), bob: 2.8, flapPhase: 0, tone: 0 },
-  { size: 0.88, phase: 0.38, speed: 0.16, pathScale: 0.92, offset: vec2(18, 10), bob: 2.2, flapPhase: 1.3, tone: 1 },
-  { size: 0.74, phase: 0.71, speed: 0.105, pathScale: 0.8, offset: vec2(-8, 20), bob: 2.5, flapPhase: 2.6, tone: 2 },
+  { size: 1.05, phase: 0.02, speed: 0.13, pathScale: 1, offset: vec2(0, 0), bob: 2.8, flapPhase: 0, tone: 0 },
+  { size: 0.9, phase: 0.12, speed: 0.16, pathScale: 0.92, offset: vec2(15, 8), bob: 2.2, flapPhase: 1.3, tone: 1 },
+  { size: 0.78, phase: 0.22, speed: 0.105, pathScale: 0.84, offset: vec2(-10, 15), bob: 2.5, flapPhase: 2.6, tone: 2 },
+  { size: 0.96, phase: 0.32, speed: 0.12, pathScale: 0.96, offset: vec2(-18, -8), bob: 2.4, flapPhase: 3.7, tone: 3 },
+  { size: 0.72, phase: 0.42, speed: 0.15, pathScale: 0.78, offset: vec2(20, 12), bob: 2.1, flapPhase: 4.6, tone: 4 },
+  { size: 1.02, phase: 0.52, speed: 0.11, pathScale: 0.98, offset: vec2(8, -12), bob: 2.7, flapPhase: 5.4, tone: 5 },
+  { size: 0.84, phase: 0.62, speed: 0.14, pathScale: 0.88, offset: vec2(-14, 10), bob: 2.3, flapPhase: 6.2, tone: 6 },
+  { size: 0.76, phase: 0.72, speed: 0.10, pathScale: 0.82, offset: vec2(12, 18), bob: 2.6, flapPhase: 7.1, tone: 7 },
+  { size: 0.92, phase: 0.82, speed: 0.125, pathScale: 0.94, offset: vec2(-6, -10), bob: 2.0, flapPhase: 8.0, tone: 8 },
+  { size: 0.8, phase: 0.92, speed: 0.155, pathScale: 0.86, offset: vec2(18, -2), bob: 2.4, flapPhase: 8.9, tone: 9 },
 ];
 
 export interface ButterflyPose {
@@ -195,7 +202,7 @@ interface WingNodes {
 export class Butterflies implements SceneObject {
   readonly id = 'butterflies';
   readonly name = 'Bướm';
-  readonly description = 'Ba chú bướm lượn theo quỹ đạo Bézier khép kín quanh cụm hoa và mép tán cây.';
+  readonly description = 'Mười chú bướm nhiều màu lượn theo quỹ đạo Bézier quanh cụm hoa và mép tán cây; đốm cánh phát sáng ban đêm.';
   readonly algorithms = [
     'Bézier bậc 3 & de Casteljau',
     'Tiếp tuyến quỹ đạo',
@@ -267,8 +274,20 @@ export class Butterflies implements SceneObject {
     for (let i = 0; i < this.specs.length; i++) this.applyFlight(i, env.time);
   }
 
-  private wingColors(tone: 0 | 1 | 2, p: Palette): { fill: number; shade: number; highlight: number } {
-    const fill = tone === 0 ? p.butterflyA : tone === 1 ? p.butterflyB : p.butterflyC;
+  private wingColors(tone: ButterflySpec['tone'], p: Palette): { fill: number; shade: number; highlight: number } {
+    const fills = [
+      p.butterflyA,
+      lerpColor(p.butterflyA, p.butterflyB, 0.5),
+      p.butterflyB,
+      lerpColor(p.butterflyB, p.butterflyC, 0.5),
+      p.butterflyC,
+      lerpColor(p.butterflyC, p.flowerRed, 0.5),
+      p.flowerRed,
+      p.flowerBlue,
+      p.flowerYellow,
+      p.flowerPurple,
+    ];
+    const fill = fills[tone];
     return {
       fill,
       shade: lerpColor(fill, p.inkSoft, 0.32),
@@ -276,17 +295,35 @@ export class Butterflies implements SceneObject {
     };
   }
 
-  private drawWing(
+  private drawWings(
     r: Renderer,
-    matrix: Mat3,
-    shape: readonly Vec2[],
-    dots: readonly Dot[],
+    wings: WingNodes,
+    env: Env,
     colors: { fill: number; shade: number; highlight: number },
     p: Palette,
+    glowPhase: number,
   ): void {
-    const mask = r.mask();
-    mask.polygon(transformPoints(matrix, shape));
-    r.shape(mask, {
+    const wingMask = r.mask();
+    const dotMask = r.mask();
+    const dotCenters: Dot[] = [];
+    const parts = [
+      { node: wings.leftBack, geometry: WING_GEOMETRY.left.back, dots: WING_GEOMETRY.left.backDots },
+      { node: wings.rightBack, geometry: WING_GEOMETRY.right.back, dots: WING_GEOMETRY.right.backDots },
+      { node: wings.leftFront, geometry: WING_GEOMETRY.left.front, dots: WING_GEOMETRY.left.frontDots },
+      { node: wings.rightFront, geometry: WING_GEOMETRY.right.front, dots: WING_GEOMETRY.right.frontDots },
+    ];
+
+    for (const part of parts) {
+      const matrix = part.node.worldMatrix();
+      wingMask.polygon(transformPoints(matrix, part.geometry));
+      for (const dot of part.dots) {
+        const center = mat3Apply(matrix, vec2(dot.x, dot.y));
+        dotMask.circle(center.x, center.y, dot.r);
+        dotCenters.push({ x: center.x, y: center.y, r: dot.r });
+      }
+    }
+
+    r.shape(wingMask, {
       fill: colors.fill,
       shade: colors.shade,
       highlight: colors.highlight,
@@ -294,12 +331,18 @@ export class Butterflies implements SceneObject {
       outlineWidth: 1,
     });
 
-    const dotMask: WorldMask = r.mask();
-    for (const dot of dots) {
-      const center = mat3Apply(matrix, vec2(dot.x, dot.y));
-      dotMask.circle(center.x, center.y, dot.r);
+    const night = Math.max(0, Math.min(1, (env.dayPhase - 0.25) / 0.75));
+    if (night > 0) {
+      dotCenters.forEach((dot, index) => {
+        const pulse = 0.5 + 0.5 * Math.sin(env.time * 1.15 + glowPhase + index * 0.31);
+        r.circle(dot.x, dot.y, dot.r * 1.55,
+          withAlpha(p.mushroomSpot, night * (0.04 + pulse * 0.06)), true);
+        r.circle(dot.x, dot.y, dot.r * 1.15,
+          withAlpha(p.mushroomSpot, night * (0.08 + pulse * 0.11)), true);
+      });
     }
-    r.shape(dotMask, { fill: p.mushroomSpot, clip: mask });
+
+    r.shape(dotMask, { fill: p.mushroomSpot, clip: wingMask });
   }
 
   draw(r: Renderer, env: Env): void {
@@ -308,41 +351,9 @@ export class Butterflies implements SceneObject {
       this.applyFlight(i, env.time);
       const root = this.roots[i];
       const wings = this.wingNodes[i];
-      const geometry = WING_GEOMETRY;
       const colors = this.wingColors(this.specs[i].tone, p);
 
-      this.drawWing(
-        r,
-        wings.leftBack.worldMatrix(),
-        geometry.left.back,
-        geometry.left.backDots,
-        colors,
-        p,
-      );
-      this.drawWing(
-        r,
-        wings.rightBack.worldMatrix(),
-        geometry.right.back,
-        geometry.right.backDots,
-        colors,
-        p,
-      );
-      this.drawWing(
-        r,
-        wings.leftFront.worldMatrix(),
-        geometry.left.front,
-        geometry.left.frontDots,
-        colors,
-        p,
-      );
-      this.drawWing(
-        r,
-        wings.rightFront.worldMatrix(),
-        geometry.right.front,
-        geometry.right.frontDots,
-        colors,
-        p,
-      );
+      this.drawWings(r, wings, env, colors, p, this.specs[i].flapPhase);
 
       const rootMatrix = root.worldMatrix();
       const bodyMask = r.mask();

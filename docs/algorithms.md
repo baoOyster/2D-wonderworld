@@ -1015,10 +1015,10 @@ File: `src/scene/foreground/flowers.ts`, `grass.ts`, `ground.ts`, `meadow.ts`, t
 
 ## #19 — Cầu gỗ: DDA, Bresenham, Polygon Fill và biến đổi 2D
 
-**Người thực hiện:** Trần Viết Thụ  
-**Issue:** #19  
-**Nhánh:** `feat/bridge`  
-**Mã nguồn:** `src/scene/lakeside/bridge.ts`  
+**Người thực hiện:** Trần Viết Thụ
+**Issue:** #19
+**Nhánh:** `feat/bridge`
+**Mã nguồn:** `src/scene/lakeside/bridge.ts`
 **Kiểm thử:** `tests/bridge.test.ts`
 
 ### 1. Mục tiêu
@@ -1502,10 +1502,10 @@ Hai chim dùng midpoint ellipse cho thân, polygon cho cánh và mỏ. Cánh là
 
 ## #23 — Đom đóm phát sáng, Alpha Blending & tương tác bầy
 
-**Issue:** #23  
-**Nhánh:** `feat/fireflies`  
-**Mã nguồn:** `src/scene/effects/fireflies.ts`, `src/scene/effects/index.ts`  
-**Kiểm thử:** `tests/fireflies.test.ts`  
+**Issue:** #23
+**Nhánh:** `feat/fireflies`
+**Mã nguồn:** `src/scene/effects/fireflies.ts`, `src/scene/effects/index.ts`
+**Kiểm thử:** `tests/fireflies.test.ts`
 **Demo:** `?demo=scene&phase=night`
 
 ### 1. Mục tiêu
@@ -2026,6 +2026,65 @@ Vật không `interactive` phản ứng theo `env.pointer` và phản ứng ph�
 
 ---
 
+## #21 — Cá bơi trong hồ
+
+**Người thực hiện:** Trần Viết Thụ
+**Issue:** #21
+**Nhánh:** `feat/fish`
+**Mã nguồn:** `src/scene/lakeside/fish.ts`
+**Kiểm thử:** `tests/fish.test.ts`
+
+### Hình học
+
+Năm con cá kích thước 26…46 px, hai tông `palette.fish` và `palette.fishDark`. Mỗi con gồm:
+
+- thân là ellipse, lấy mẫu thành đa giác 24 đỉnh rồi biến đổi theo `Node` (nhờ vậy xoay được theo hướng bơi);
+- đuôi là đa giác 4 đỉnh hình quạt sau thân;
+- vây trên và vây dưới là tam giác nhỏ;
+- mắt là midpoint circle màu `ink`, thêm chấm sáng `mushroomSpot` lệch lên trên-phải;
+- một nét gill mảnh màu `inkSoft`.
+
+Thân, đuôi và hai vây được hợp vào **một** `Mask` rồi tô 3 tông (`fish`/`fishDark`/màu pha `mushroomSpot`) và viền `ink` một lần. Nhờ đó không lộ mép giữa các hình con.
+
+### Quỹ đạo ellipse tham số
+
+Quỹ đạo tâm `(1040, 586)`, bán kính ngoài `rx = 173`, `ry = 49,5`. Bán kính co giãn theo `r(t) ∈ [0,2; 1]`, nên cá lượn từ vùng giữa ra gần bờ thay vì chỉ chạy vòng quanh viền. Dải di chuyển chiếm trên **90% diện tích hồ** sau khi tính hệ số bán kính riêng của mỗi con. Khi tới gần bờ, sprite thu nhỏ theo khoảng hở tới mép nước để không bị cắt; mask elip hồ là lớp bảo vệ cuối.
+
+```
+θ(t) = φ + ω · dir · t
+r(t) = 0.2 + 0.8 · (0.5 + 0.5 · sin(0.37t + 0.9φ))
+x(t) = 1040 + 173 · sx · r(t) · cos θ(t)
+y(t) = 586 + 49.5 · sy · r(t) · sin θ(t) + A · (1 − r(t)) · sin(1.35t + 2φ)
+```
+
+Vị trí và vector tiếp tuyến được tính giải tích:
+
+```
+dx/dt = 173 · sx · (r′ cos θ − r · ω · dir · sin θ)
+dy/dt = 49.5 · sy · (r′ sin θ + r · ω · dir · cos θ) + đạo hàm phần bob
+```
+
+Cá hướng theo tiếp tuyến nhưng **không bị lật ngược**: nếu `dx/dt < 0` thì `rotation = atan2(−dy, −dx)` và `scaleX = −1`; ngược lại giữ `rotation = atan2(dy, dx)`, `scaleX = 1`. Cách này tương đương xoay đủ hướng nhưng luôn giữ bụng cá ở dưới.
+
+Tâm mỗi cá luôn ở trong ellipse hồ `((x−1040)/175)² + ((y−586)/50)² ≤ 1`; thân, đuôi và vây được cắt theo mask mặt hồ để không tràn lên bờ.
+
+### Bong bóng
+
+Mỗi con có 2 bong bóng. Chu kỳ `u ∈ [0,1)`:
+
+```
+u = frac(t · bubbleSpeed + bubblePhase + index · 0.43)
+y = y_cá − 2 − u · (20 + 0.45 · size)
+r = 1 + 1.5u
+alpha = 0.62 · (1 − u)
+```
+
+Bong bóng nổi lên, mờ dần rồi tự trở lại đáy chu kỳ; không cần kiểm tra va chạm.
+
+Cá ở layer `FISH = 10`: sau mặt hồ (`LAKE = 9`), trước đá và cầu nên vẫn nhìn thấy dưới nước nhưng bị cầu che đúng lớp.
+
+---
+
 ## #22 — Bướm: cánh ellipse, gập cánh và quỹ đạo Bézier
 
 **Người thực hiện:** Trần Viết Thụ  
@@ -2075,6 +2134,6 @@ Mỗi con là một `Node` gốc; 4 cánh là 4 `Node` con đặt tại gốc c�
 flap(t) = 0.25 + 0.75 · |sin(10t + phase)|
 ```
 
-Cánh trái và phải dùng cùng `flap` nên đối xứng; cánh sau vẽ trước, cánh trước vẽ sau, thân và đầu phủ lên gốc cánh. Cánh dùng màu `butterflyA/B/C`, tô 3 tông và viền `ink`; các đốm `mushroomSpot` được cắt theo mask của chính cánh.
+Mười con bướm có pha, tốc độ, kích thước và màu riêng. Màu cánh lấy từ `butterflyA/B/C` cùng các màu hoa trong palette; cánh tô 3 tông và viền `ink`. Cánh trái và phải dùng cùng `flap` nên đối xứng; cánh sau vẽ trước, cánh trước vẽ sau, thân và đầu phủ lên gốc cánh. Các đốm `mushroomSpot` được cắt theo mask của cánh và phát quầng sáng nhấp nháy ban đêm giống đốm nấm.
 
 Bướm ở layer `BUTTERFLY = 40`, nằm trên hoa/cỏ nhưng dưới đom đóm và chim.
