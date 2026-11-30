@@ -21,6 +21,7 @@ import { lerpColor } from '../core/color.ts';
 import type { Framebuffer } from '../core/framebuffer.ts';
 import { Renderer } from '../core/renderer.ts';
 import { vec2, type Vec2 } from '../core/vec2.ts';
+import { drawSceneObjects } from '../scene/ground-sort.ts';
 import { DayNightCycle } from '../scene/theme.ts';
 import type { ClickContext, Env, SceneObject, UiActions } from '../scene/types.ts';
 
@@ -161,5 +162,5 @@ export default function sceneDemo(fb: Framebuffer, t: number): void {
   for (const o of objects) o.update?.(env);
   renderer.begin(env.palette.skyBottom);
   drawBackdrop(fb, env);
-  for (const o of objects) o.draw(renderer, env);
+  drawSceneObjects(objects, renderer, env);
 }

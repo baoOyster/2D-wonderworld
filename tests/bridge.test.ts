@@ -1,5 +1,7 @@
 
 import { describe, it, expect } from 'vitest';
+import { DAY } from '../src/core/palette.ts';
+import type { Renderer } from '../src/core/renderer-types.ts';
 
 import {
   BRIDGE,
@@ -26,19 +28,19 @@ import { Layer } from '../src/scene/layers.ts';
 describe('Bridge geometry', () => {
   it('has correct endpoints', () => {
     expect(bridgePoint(0)).toEqual({
-      x: 860,
-      y: 520
+      x: 872,
+      y: 555
     });
 
-    expect(bridgePoint(1).x).toBeCloseTo(1120);
-    expect(bridgePoint(1).y).toBeCloseTo(520);
+    expect(bridgePoint(1).x).toBeCloseTo(1208);
+    expect(bridgePoint(1).y).toBeCloseTo(555);
   });
 
   it('has correct arch peak', () => {
     const peak = bridgePoint(0.5);
 
-    expect(peak.x).toBeCloseTo(990);
-    expect(peak.y).toBeCloseTo(462);
+    expect(peak.x).toBeCloseTo(1040);
+    expect(peak.y).toBeCloseTo(505);
   });
 
   it('creates 20 planks', () => {
@@ -99,6 +101,36 @@ describe('Bridge geometry', () => {
     expect(bridge.layer).toBe(Layer.BRIDGE);
     expect(bridge.interactive).toBe(true);
     expect(bridge.root.children).toContain(bridge.deckNode);
+  });
+
+  it('exposes a single groundDrawable at the bridge foot while preserving draw() fallback', () => {
+    const bridge = new Bridge();
+    const drawables = bridge.groundDrawables();
+
+    expect(drawables).toHaveLength(1);
+    expect(drawables[0].y).toBe(BRIDGE.groundY + 20);
+
+    const record = (): { ops: string[]; renderer: Renderer } => {
+      const ops: string[] = [];
+      const mask = { polygon: () => mask, ellipse: () => mask };
+      const renderer = {
+        mask: () => mask,
+        shape: () => ops.push('shape'),
+        ellipse: () => ops.push('ellipse'),
+        line: () => ops.push('line'),
+      } as unknown as Renderer;
+      return { ops, renderer };
+    };
+
+    const viaFallback = record();
+    const viaDrawable = record();
+    const env = { palette: DAY } as Env;
+
+    bridge.draw(viaFallback.renderer, env);
+    drawables[0].draw(viaDrawable.renderer, env);
+
+    expect(viaDrawable.ops.length).toBeGreaterThan(0);
+    expect(viaDrawable.ops).toEqual(viaFallback.ops);
   });
 });
 

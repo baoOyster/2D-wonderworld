@@ -3,6 +3,7 @@ import type { Scene } from '../core/engine.ts';
 import { boundsContain, boundsOf, pointInPolygon } from '../core/hit-test.ts';
 import type { Renderer } from '../core/renderer-types.ts';
 import type { Vec2 } from '../core/vec2.ts';
+import { drawSceneObjects } from './ground-sort.ts';
 import type { Theme } from './theme.ts';
 import type { Env, SceneObject, UiActions, WorldCallbacks } from './types.ts';
 
@@ -53,7 +54,7 @@ export class World implements Scene, UiActions {
   }
 
   draw(renderer: Renderer): void {
-    for (const obj of this.objects) obj.draw(renderer, this.currentEnv);
+    drawSceneObjects(this.objects, renderer, this.currentEnv);
   }
 
   /**
