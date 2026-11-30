@@ -1499,3 +1499,61 @@ Các màu lấy từ palette hiện tại; nấm lớn có halo alpha nhẹ ban 
 Thỏ tại `(346, 585)` ghép thân, đầu, tai và đuôi vào một mask có outline; chân trước/sau là mask viền riêng vẽ phía trên. Tai là Node con, vểnh theo `env.pointer`. Click gọi `select` và khởi động bước nhảy parabol 0,6 giây với squash nhẹ khi tiếp đất; hit polygons bao thân và đầu.
 
 Hai chim dùng midpoint ellipse cho thân, polygon cho cánh và mỏ. Cánh là Node riêng vỗ theo sin; tọa độ bay ngang wrap trong vùng trời phía phải. Alpha giảm dần khi `dayPhase` tiến tới 0,4 để chim chỉ hiện ban ngày. Khi pointer đến gần, nhịp vỗ tăng nhanh và chim bật lên rồi hạ về quỹ đạo theo hàm suy giảm.
+
+---
+
+## #21 — Cá bơi trong hồ
+
+**Người thực hiện:** Trần Viết Thụ  
+**Issue:** #21  
+**Nhánh:** `feat/fish`  
+**Mã nguồn:** `src/scene/lakeside/fish.ts`  
+**Kiểm thử:** `tests/fish.test.ts`
+
+### Hình học
+
+Năm con cá kích thước 26…46 px, hai tông `palette.fish` và `palette.fishDark`. Mỗi con gồm:
+
+- thân là ellipse, lấy mẫu thành đa giác 24 đỉnh rồi biến đổi theo `Node` (nhờ vậy xoay được theo hướng bơi);
+- đuôi là đa giác 4 đỉnh hình quạt sau thân;
+- vây trên và vây dưới là tam giác nhỏ;
+- mắt là midpoint circle màu `ink`, thêm chấm sáng `mushroomSpot` lệch lên trên-phải;
+- một nét gill mảnh màu `inkSoft`.
+
+Thân, đuôi và hai vây được hợp vào **một** `Mask` rồi tô 3 tông (`fish`/`fishDark`/màu pha `mushroomSpot`) và viền `ink` một lần. Nhờ đó không lộ mép giữa các hình con.
+
+### Quỹ đạo ellipse tham số
+
+Tâm quỹ đạo `(1010, 600)`, bán kính gốc `rx = 220`, `ry = 36`. Mỗi con có hệ số bán kính, pha, tốc độ góc và chiều bơi riêng:
+
+```
+θ(t) = φ + ω · dir · t
+x(t) = 1010 + 220 · sx · cos θ(t)
+y(t) = 600 + 36 · sy · sin θ(t) + A · sin(1.35t + 2φ)
+```
+
+Vị trí và vector tiếp tuyến được tính giải tích:
+
+```
+dx/dt = −220 · sx · ω · dir · sin θ
+dy/dt =  36 · sy · ω · dir · cos θ
+```
+
+Cá hướng theo tiếp tuyến nhưng **không bị lật ngược**: nếu `dx/dt < 0` thì `rotation = atan2(−dy, −dx)` và `scaleX = −1`; ngược lại giữ `rotation = atan2(dy, dx)`, `scaleX = 1`. Cách này tương đương xoay đủ hướng nhưng luôn giữ bụng cá ở dưới.
+
+Toàn bộ đỉnh thân/đuôi/vây được kiểm tra nằm trong ellipse hồ `((x−1010)/300)² + ((y−590)/66)² ≤ 1` ở mọi thời điểm.
+
+### Bong bóng
+
+Mỗi con có 2 bong bóng. Chu kỳ `u ∈ [0,1)`:
+
+```
+u = frac(t · bubbleSpeed + bubblePhase + index · 0.43)
+y = y_cá − 2 − u · (20 + 0.45 · size)
+r = 1 + 1.5u
+alpha = 0.62 · (1 − u)
+```
+
+Bong bóng nổi lên, mờ dần rồi tự trở lại đáy chu kỳ; không cần kiểm tra va chạm.
+
+Cá ở layer `FISH = 10`: sau mặt hồ (`LAKE = 9`), trước đá và cầu nên vẫn nhìn thấy dưới nước nhưng bị cầu che đúng lớp.
