@@ -128,13 +128,37 @@ export function fishTangent(spec: FishSpec, time: number): Vec2 {
   return vec2(x / length, y / length);
 }
 
-export function fishPose(spec: FishSpec, time: number): FishPose {
+export function fishPose(spec: FishSpec, time: number, pointer?: Vec2 | null): FishPose {
   const position = fishOrbitPoint(spec, time);
   const tangent = fishTangent(spec, time);
   const facingLeft = tangent.x < 0;
   const radialPhase = time * 0.37 + spec.phase * 0.9;
-  const radial = FISH_RADIAL_MIN
+  let radial = FISH_RADIAL_MIN
     + (1 - FISH_RADIAL_MIN) * (0.5 + 0.5 * Math.sin(radialPhase));
+  if (pointer) {
+    const dx = position.x - pointer.x;
+    const dy = position.y - pointer.y;
+    const distance = Math.hypot(dx, dy);
+    const proximity = Math.max(0, Math.min(1, (105 - distance) / 105));
+    const influence = proximity * proximity * (3 - 2 * proximity);
+    const angle = distance > 0.001 ? Math.atan2(dy, dx) : spec.phase;
+    const flee = influence * 24;
+    position.x += Math.cos(angle) * flee;
+    position.y += Math.sin(angle) * flee;
+
+    // Giữ cả thân cá trong mặt hồ sau khi né con trỏ.
+    const nx = (position.x - FISH_ORBIT.cx) / LAKE_RX;
+    const ny = (position.y - FISH_ORBIT.cy) / LAKE_RY;
+    const radius = Math.hypot(nx, ny);
+    if (radius > 0.96) {
+      position.x = FISH_ORBIT.cx + (nx / radius) * LAKE_RX * 0.96;
+      position.y = FISH_ORBIT.cy + (ny / radius) * LAKE_RY * 0.96;
+    }
+    radial = Math.hypot(
+      (position.x - FISH_ORBIT.cx) / LAKE_RX,
+      (position.y - FISH_ORBIT.cy) / LAKE_RY,
+    );
+  }
   return {
     x: position.x,
     y: position.y,
@@ -188,7 +212,7 @@ export class Fish implements SceneObject {
     'Alpha blending (bong bóng)',
   ];
   readonly layer = Layer.FISH;
-  readonly interactive = false;
+  readonly interactive = true;
 
   readonly specs = FISH_SPECS;
   readonly geometries: readonly FishGeometry[];
@@ -201,8 +225,22 @@ export class Fish implements SceneObject {
 
   update(env: Env): void {
     for (let i = 0; i < this.specs.length; i++) {
-      applyPose(this.roots[i], fishPose(this.specs[i], env.time));
+      applyPose(this.roots[i], fishPose(this.specs[i], env.time, env.pointer));
     }
+  }
+
+  /** Vùng chọn bám theo cá và giữ bán kính tối thiểu khi cá thu nhỏ ở xa bờ. */
+  hitPolygons(env: Env): Vec2[][] {
+    return this.specs.map((spec) => {
+      const pose = fishPose(spec, env.time, env.pointer);
+      return ellipsePolygon(
+        pose.x,
+        pose.y,
+        Math.max(8, spec.size * pose.scale * 0.62),
+        Math.max(6, spec.size * pose.scale * 0.42),
+        20,
+      );
+    });
   }
 
   draw(r: Renderer, env: Env): void {
@@ -211,7 +249,7 @@ export class Fish implements SceneObject {
     for (let i = 0; i < this.specs.length; i++) {
       const spec = this.specs[i];
       const geometry = this.geometries[i];
-      const pose = fishPose(spec, env.time);
+      const pose = fishPose(spec, env.time, env.pointer);
       const node = this.roots[i];
       applyPose(node, pose);
       node.transform.scaleX *= pose.scale;

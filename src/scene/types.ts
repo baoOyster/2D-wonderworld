@@ -22,11 +22,11 @@ export interface Env {
   /** Camera world → screen dùng chung của cảnh. */
   camera: Camera;
   /**
-   * Vị trí con trỏ trong toạ độ world (SPEC #1, cập nhật 25/11), `null` khi
-   * chuột ra ngoài khung; `undefined` khi chưa có lớp input (#9).
+   * Vị trí con trỏ trong toạ độ world, `null` khi chuột ra ngoài khung;
+   * `undefined` khi chưa có lớp input (#9).
    *
-   * Vật **không** `interactive` (lau sậy, cỏ, cá…) chỉ phản ứng theo trường này:
-   * phản ứng phải tắt dần và trở về trạng thái cũ, không hiện nhãn hay panel.
+   * Vật thể có thể phản ứng theo trường này mà không cần được chọn; hiệu ứng
+   * phải tắt dần hoặc trở về chuyển động nền khi chuột rời đi.
    */
   pointer?: Vec2 | null;
 }
@@ -86,6 +86,8 @@ export interface SceneObject {
   groundDrawables?(env: Env): readonly GroundDrawable[];
   /** Đa giác world-space để hit-test; bắt buộc khi `interactive: true`. */
   hitPolygons?(env: Env): readonly Vec2[][];
+  /** Có thể chọn một đối tượng con cụ thể khi vật thể này là nhóm vẽ tổng hợp. */
+  hitTargetAt?(point: Vec2, env: Env): SceneObject | null;
   /** Xử lý khi vật thể được bấm. */
   onClick?(ctx: ClickContext): void;
 }
@@ -93,5 +95,6 @@ export interface SceneObject {
 /** Callback `World` gọi khi lựa chọn / hover thay đổi, để UI cập nhật. */
 export interface WorldCallbacks {
   onSelectionChange?(selected: SceneObject | null): void;
+  onDescriptionChange?(described: SceneObject | null): void;
   onHoverChange?(hovered: SceneObject | null): void;
 }

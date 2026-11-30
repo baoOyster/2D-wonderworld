@@ -121,9 +121,11 @@ describe('World selection & callbacks', () => {
     expect(clicked).toEqual([obj]);
     expect(events).toEqual([obj]);
 
-    // Click lại cùng vật: không lặp callback selection.
+    // Click lại cùng vật: bỏ chọn và không gọi hành động lần hai trong nháy đúp.
     world.clickFromScreen(screenOf(camera, vec2(50, 50)));
-    expect(events).toEqual([obj]);
+    expect(world.getSelected()).toBeNull();
+    expect(clicked).toEqual([obj]);
+    expect(events).toEqual([obj, null]);
 
     world.clickFromScreen(screenOf(camera, vec2(300, 300)));
     expect(world.getSelected()).toBeNull();
@@ -191,26 +193,57 @@ describe('World update / draw', () => {
     const world = new World(camera, [obj], new DayNightCycle());
     world.select(obj);
 
-    const calls: Array<{ points: readonly Vec2[]; color: number; filled: boolean }> = [];
+    const calls: Array<{ points: readonly Vec2[]; color: number; width: number }> = [];
     const fake = {
-      polygon: (points: readonly Vec2[], color: number, filled?: boolean) => {
-        calls.push({ points, color, filled: filled ?? true });
+      polyline: (points: readonly Vec2[], color: number, width: number) => {
+        calls.push({ points, color, width });
       },
+      text: () => {},
     } as unknown as Renderer;
 
     world.drawOverlay(fake);
     expect(calls).toHaveLength(2);
-    expect(calls[0].color).toBe(DAY.selection);
-    expect(calls[0].filled).toBe(false);
+    expect(calls[0].color >>> 8).toBe(DAY.selection >>> 8);
+    expect(calls[0].width).toBeCloseTo(3 / 1.5, 9);
+    expect(calls[0].points).toHaveLength(5);
   });
 
-  it('drawOverlay không làm gì khi chưa chọn', () => {
+  it('drawOverlay không vẽ chữ giữa cảnh khi không hover', () => {
     const camera = new Camera();
     const world = new World(camera, [], new DayNightCycle());
-    let called = 0;
-    const fake = { polygon: () => { called++; } } as unknown as Renderer;
+    let polylines = 0;
+    const texts: string[] = [];
+    const fake = {
+      polyline: () => {
+        polylines++;
+      },
+      text: (text: string) => {
+        texts.push(text);
+      },
+    } as unknown as Renderer;
     world.drawOverlay(fake);
-    expect(called).toBe(0);
+    expect(polylines).toBe(0);
+    expect(texts).toHaveLength(0);
+  });
+
+  it('chọn đối tượng con do nhóm vẽ tổng hợp phân giải', () => {
+    const camera = new Camera();
+    const child = makeObject('flower', {
+      layer: 1,
+      interactive: true,
+      polygons: [square(20, 20, 80, 80)],
+    });
+    const parent = {
+      ...makeObject('meadow', {
+        layer: 1,
+        interactive: true,
+        polygons: [square(20, 20, 80, 80)],
+      }),
+      hitTargetAt: () => child,
+    };
+    const world = new World(camera, [parent], new DayNightCycle());
+
+    expect(world.pickAt(vec2(50, 50))).toBe(child);
   });
 
   it('toggleDayNight chuyển theme sang đêm sau transition', () => {

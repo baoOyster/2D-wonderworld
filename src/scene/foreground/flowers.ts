@@ -200,7 +200,7 @@ export class Flowers implements SceneObject {
     'Quay quanh gốc bằng Node/mat3 (lay)',
   ];
   readonly layer = Layer.FLOWER;
-  readonly interactive = false;
+  readonly interactive = true;
 
   readonly specs: readonly FlowerSpec[];
   /** Mỗi bông một Node: translate tới gốc, rotation = góc lay. */
@@ -234,7 +234,42 @@ export class Flowers implements SceneObject {
   }
 
   update(env: Env): void {
-    for (let i = 0; i < this.nodes.length; i++) this.nodes[i].transform.rotation = this.swayAngle(i, env.time);
+    for (let i = 0; i < this.nodes.length; i++) {
+      const flower = this.specs[i];
+      let pointerTilt = 0;
+      if (env.pointer) {
+        const headX = flower.base.x + flower.lean;
+        const headY = flower.base.y - flower.height;
+        const dx = env.pointer.x - headX;
+        const dy = env.pointer.y - headY;
+        const distance = Math.hypot(dx, dy);
+        const proximity = Math.max(0, Math.min(1, (72 - distance) / 72));
+        const influence = proximity * proximity * (3 - 2 * proximity);
+        pointerTilt = (dx >= 0 ? -1 : 1) * 0.18 * influence;
+      }
+      this.nodes[i].transform.rotation = this.swayAngle(i, env.time) + pointerTilt;
+    }
+  }
+
+  /** Vùng bắt chuột gọn quanh từng bông, theo đúng transform lay hiện tại. */
+  hitPolygons(env: Env): Vec2[][] {
+    this.update(env);
+    return this.specs.map((flower, i) => {
+      const matrix = this.nodes[i].worldMatrix();
+      const geometry = this.geo[i];
+      const points = [
+        ...geometry.stem,
+        ...geometry.leaves.flat(),
+        ...geometry.petals.flatMap(({ c, r }) => [
+          vec2(c.x - r, c.y - r), vec2(c.x + r, c.y + r),
+        ]),
+      ].map((point) => mat3Apply(matrix, point));
+      const minX = Math.min(...points.map((point) => point.x)) - 3;
+      const maxX = Math.max(...points.map((point) => point.x)) + 3;
+      const minY = Math.min(...points.map((point) => point.y)) - 3;
+      const maxY = Math.max(...points.map((point) => point.y)) + 3;
+      return [vec2(minX, minY), vec2(maxX, minY), vec2(maxX, maxY), vec2(minX, maxY)];
+    });
   }
 
   draw(r: Renderer, env: Env): void {

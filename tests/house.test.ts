@@ -125,7 +125,11 @@ describe('nhà nấm (#15)', () => {
   it('cửa mở trong DOOR_SWING_TIME giây khi bấm, bấm lần nữa thì đóng', () => {
     const h = new MushroomHouse();
     expect(h.doorOpenAmount).toBe(0);
-    h.onClick();
+    const clickDoor = (): void => h.onClick({
+      env: { pointer: vec2((DOOR.x0 + DOOR.x1) / 2 + HOUSE_SHIFT, (DOOR.yTop + DOOR.yBottom) / 2 + HOUSE_DROP) } as never,
+      ui: {} as never,
+    });
+    clickDoor();
     const steps = Math.ceil(DOOR_SWING_TIME * 60);
     for (let i = 0; i < steps - 2; i++) h.update({ time: i / 60, dt: 1 / 60 });
     expect(h.doorOpenAmount).toBeGreaterThan(0.9);
@@ -133,7 +137,7 @@ describe('nhà nấm (#15)', () => {
     for (let i = 0; i < 5; i++) h.update({ time: 1, dt: 1 / 60 });
     expect(h.doorOpenAmount).toBe(1);
     expect(h.doorHinge.transform.scaleX).toBeCloseTo(1 - DOOR_MIN_WIDTH_LOSS);
-    h.toggleDoor();
+    clickDoor();
     for (let i = 0; i < steps + 2; i++) h.update({ time: 2, dt: 1 / 60 });
     expect(h.doorOpenAmount).toBe(0);
     expect(h.doorHinge.transform.scaleX).toBeCloseTo(1);

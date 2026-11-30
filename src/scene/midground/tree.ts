@@ -55,6 +55,7 @@ export interface TreeRenderer {
 /** Phần con của `Env` (SPEC #1 §3.5) mà cây dùng. */
 export interface TreeEnv {
   time: number;
+  pointer?: Vec2 | null;
   /** 0 = ngày, 1 = đêm. */
   dayPhase: number;
   palette: Palette;
@@ -533,12 +534,22 @@ export class AncientTree {
   }
 
   /** Đặt góc xoay theo thời gian. Thân đứng yên; tán lay rất nhẹ. */
-  update(env: Pick<TreeEnv, 'time'>): void {
+  update(env: Pick<TreeEnv, 'time' | 'pointer'>): void {
     const t = env.time;
     // Làm tròn góc theo bước SWAY_STEP (0,0005 rad, đầu cành xa nhất dời < 0,5 px mỗi bước):
     // mắt không thấy khác, nhưng renderer dùng lại được hình đã vẽ của các bước trước
     const q = (a: number): number => Math.round(a / SWAY_STEP) * SWAY_STEP;
-    this.crown.transform.rotation = q(SWAY_AMPLITUDE * Math.sin(t * SWAY_SPEED));
+    const pointer = env.pointer;
+    let pointerTilt = 0;
+    if (pointer) {
+      const dx = pointer.x - CROWN_PIVOT.x;
+      const dy = pointer.y - CROWN_PIVOT.y;
+      const distance = Math.hypot(dx, dy);
+      const proximity = Math.max(0, Math.min(1, (230 - distance) / 230));
+      const influence = proximity * proximity * (3 - 2 * proximity);
+      pointerTilt = -Math.sign(dx || 1) * 0.035 * influence;
+    }
+    this.crown.transform.rotation = q(SWAY_AMPLITUDE * Math.sin(t * SWAY_SPEED) + pointerTilt);
     this.clusters.forEach((node, i) => {
       node.transform.rotation = q(SWAY_AMPLITUDE * 0.5 * Math.sin(t * SWAY_SPEED * 1.6 + this.phases[i]));
     });

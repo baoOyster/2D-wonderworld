@@ -629,13 +629,15 @@ Demo thử tay: `?demo=world`.
 
 ### Panel thông tin
 
-- `createInfoPanel(root, { onClose })` dựng `aside` với tiêu đề, mô tả và danh
-  sách chip thuật toán. Nội dung đặt qua `textContent`, không `innerHTML`.
-- `setObject(obj | null)` chỉ vẽ lại khi vật đổi; `null` ẩn panel. Đóng bằng nút
-  `×` hoặc `Esc` → `onClose` (lớp gọi `world.select(null)`).
+- `createInfoPanel(root, { onClose })` dựng nhãn giấy ở góc phải, có tên và mô tả
+  được vẽ bằng font bitmap tiếng Việt tự cài; nội dung ngữ nghĩa dùng `textContent`.
+- `setObject(obj | null)` cập nhật tên/mô tả; chỉ nháy đúp vật thể mới mở nhãn,
+  còn `null` ẩn nhãn. Đóng bằng nút `×` hoặc `Esc` → `onClose`.
+  Danh sách thuật toán
+  vẫn có cho công nghệ hỗ trợ nhưng không hiện trong giao diện kể chuyện.
 - `aria-live="polite"`, tiêu đề gắn `aria-labelledby`, nút đóng có `aria-label`.
   Panel `pointer-events: auto` còn shell `none`, nên click ngoài panel vẫn xuống
-  canvas; dưới 720 px chuyển thành bottom sheet cao tối đa 40vh.
+  canvas; nhãn vẫn ở góc phải trên cả màn hình hẹp.
 
 ### Toolbar
 
@@ -649,9 +651,51 @@ Demo thử tay: `?demo=world`.
 ### Gắn UI
 
 - `mountUi(container, engine, world)` tạo shell + toolbar + panel, chạy một vòng
-  `requestAnimationFrame` đồng bộ lựa chọn/nhãn; trả hàm cleanup huỷ vòng lặp và
+  `requestAnimationFrame` đồng bộ vật thể đang xem mô tả; trả hàm cleanup huỷ vòng lặp và
   gỡ DOM/listener.
 - `UiEngine` chỉ cần `{ camera, framebuffer }`; `main.ts` sẽ gọi một dòng ở #26.
+
+## #25 — Click chọn, nháy đúp xem mô tả & camera polish
+
+Mã nguồn: `src/scene/world.ts` (overlay), `src/scene/overlay.ts`,
+`src/core/input.ts` (edge case), UI dùng lại #24.
+Test: `tests/overlay.test.ts`, bổ sung `tests/world.test.ts`.
+Demo thử tay: `?demo=world` (click chọn, nháy đúp xem mô tả, kéo/zoom/`N`).
+
+### Outline trong screen space
+
+- Overlay renderer dùng camera `scale(RENDER_SCALE)` nên điểm world cần đổi
+  `screen = camera.worldToScreen(p)` rồi `overlay = screen / RENDER_SCALE`; lúc
+  vẽ overlay nhân lại `RENDER_SCALE`. Nhờ vậy viền **bám đúng vật khi zoom/pan**
+  nhưng độ dày luôn tính bằng pixel màn hình (3 px cho chọn).
+- Viền chọn vẽ `polyline` kín trên từng `hitPolygons`, đẩy ra ngoài 2 px bằng
+  pháp tuyến trung bình hai cạnh kề mỗi đỉnh (`offsetPolygon`, dùng dấu diện
+  tích để đúng cả hai chiều quay) → tách khỏi viền mực `ink`.
+- Click đơn ghim viền chọn màu `palette.selection`, alpha pulse
+  `0.65 + 0.35·(0.5 + 0.5·sin(2π·0.8·t))` theo `env.time`; click lại vật đó
+  bỏ chọn và tắt viền.
+- Nhãn tên dùng font bitmap và được neo phía trên vật đang chọn. Hover không vẽ
+  viền hay nhãn; chỉ cập nhật cursor và phản ứng chuyển động của cảnh.
+- Thứ tự vẽ: viền chọn → nhãn tên. Không phủ tiêu đề hay hướng dẫn lên vùng trời.
+
+### Nhãn tên và mô tả
+
+- Click đơn chọn vật ở trên cùng theo `hitPolygons`; click lại cùng vật sẽ bỏ chọn.
+- Nháy đúp cùng vật mở thẻ giấy tên và mô tả ở góc trên phải. Nếu vật đang di
+  chuyển né con trỏ, mục tiêu click đơn gần nhất được giữ để nhận nháy đúp.
+- Nhãn dùng font bitmap qua `Renderer.text` (overlay scale 1 ⇒ 2 px font),
+  màu `selection`, bóng `ink`, được clamp trong khung nhìn.
+
+### Camera & edge cases
+
+- `zoomAt` giữ nguyên điểm world dưới con trỏ; pan bị clamp trong world (không
+  lộ ngoài), reset về 1×/pan 0. Zoom hiện tức thời theo bước cuộn (animate là
+  tuỳ chọn, chưa bật để không đổi hợp đồng `Camera` đã test).
+- Rời canvas (kể cả đang pan) luôn `setHover(null)`; click sau zoom/pan vẫn đúng
+  vì input đổi screen → world qua camera hiện tại.
+- Panel #24 chỉ bắt `Esc` khi đang mở; `N`/phím khác vẫn nổi lên `window` nên
+  không bị chặn. Vật ẩn (ví dụ đom đóm ban ngày) trả `hitPolygons` rỗng nên
+  `pickAt` tự bỏ qua.
 
 ## #8 — Camera & vòng lặp engine
 
@@ -2087,10 +2131,10 @@ Cá ở layer `FISH = 10`: sau mặt hồ (`LAKE = 9`), trước đá và cầu 
 
 ## #22 — Bướm: cánh ellipse, gập cánh và quỹ đạo Bézier
 
-**Người thực hiện:** Trần Viết Thụ  
-**Issue:** #22  
-**Nhánh:** `feat/butterflies`  
-**Mã nguồn:** `src/scene/effects/butterflies.ts`  
+**Người thực hiện:** Trần Viết Thụ<br>
+**Issue:** #22<br>
+**Nhánh:** `feat/butterflies`<br>
+**Mã nguồn:** `src/scene/effects/butterflies.ts`<br>
 **Kiểm thử:** `tests/butterflies.test.ts`
 
 > **Bézier là kiến thức mở rộng**, không thuộc 7 chương bắt buộc. Cảnh vẫn có thể vẽ quỹ đạo bằng các đoạn thẳng; Bézier được dùng để minh hoạ đường cong bậc 3, de Casteljau và tiếp tuyến.

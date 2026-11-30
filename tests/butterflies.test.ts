@@ -172,11 +172,11 @@ describe('bay và gập cánh', () => {
     }
   });
 
-  it('là vật thể lớp BUTTERFLY, không tương tác', () => {
+  it('là vật thể tương tác ở layer BUTTERFLY', () => {
     const butterflies = new Butterflies();
     expect(butterflies.id).toBe('butterflies');
     expect(butterflies.layer).toBe(Layer.BUTTERFLY);
-    expect(butterflies.interactive).toBe(false);
+    expect(butterflies.interactive).toBe(true);
   });
 
   it('createEffects đăng ký bướm', () => {

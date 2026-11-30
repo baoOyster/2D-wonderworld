@@ -1,11 +1,27 @@
 import type { Camera } from '../core/camera.ts';
+import { withAlpha } from '../core/color.ts';
+import { FB_H, FB_W, RENDER_SCALE } from '../core/config.ts';
 import type { Scene } from '../core/engine.ts';
+import { measureText } from '../core/font.ts';
 import { boundsContain, boundsOf, pointInPolygon } from '../core/hit-test.ts';
 import type { Renderer } from '../core/renderer-types.ts';
 import type { Vec2 } from '../core/vec2.ts';
+import {
+  LABEL_PIXEL_SCALE,
+  LABEL_TEXT_SCALE,
+  SELECTION_OFFSET_SCREEN,
+  SELECTION_WIDTH_SCREEN,
+  clampLabelPosition,
+  offsetPolygon,
+  screenToOverlay,
+  selectionAlpha,
+  topCenterAnchor,
+  worldToOverlay,
+} from './overlay.ts';
 import { drawSceneObjects } from './ground-sort.ts';
 import type { Theme } from './theme.ts';
 import type { Env, SceneObject, UiActions, WorldCallbacks } from './types.ts';
+
 
 /**
  * Điều phối toàn bộ cảnh: giữ danh sách vật thể, tạo `Env` mỗi khung, vẽ theo
@@ -21,7 +37,11 @@ export class World implements Scene, UiActions {
   private readonly objects: readonly SceneObject[];
   private currentEnv: Env;
   private selected: SceneObject | null = null;
+  private described: SceneObject | null = null;
   private hovered: SceneObject | null = null;
+  private pointer: Vec2 | null = null;
+  private lastClick: { object: SceneObject | null; point: Vec2; time: number } | null = null;
+  private doubleClickCandidate: SceneObject | null = null;
 
   constructor(
     camera: Camera,
@@ -58,16 +78,71 @@ export class World implements Scene, UiActions {
   }
 
   /**
-   * Viền tạm cho vật đang chọn (ray casting polygon). #25 sẽ thay bằng hiệu
-   * ứng outline/hover đầy đủ.
+   * Overlay sau cảnh: click đơn ghim viền chọn và nhãn tên; nhãn dùng font
+   * bitmap và không lệch theo zoom.
    */
   drawOverlay(renderer: Renderer): void {
+    const env = this.currentEnv;
+    const p = env.palette;
     const selected = this.selected;
-    if (!selected?.hitPolygons) return;
-    const color = this.currentEnv.palette.selection;
-    for (const poly of selected.hitPolygons(this.currentEnv)) {
-      renderer.polygon(poly, color, false);
+    const selectedPolygons = selected?.hitPolygons?.(env) ?? [];
+
+    if (selected && selectedPolygons.length > 0) {
+      this.outlinePolygons(
+        renderer,
+        selectedPolygons,
+        withAlpha(p.selection, selectionAlpha(env.time)),
+        SELECTION_WIDTH_SCREEN,
+        SELECTION_OFFSET_SCREEN,
+      );
+      this.drawSelectedLabel(renderer, selected, selectedPolygons, env);
     }
+  }
+
+  /** Vẽ viền kín cho từng polygon, giữ độ dày cố định trên màn hình. */
+  private outlinePolygons(
+    renderer: Renderer,
+    polygons: readonly (readonly Vec2[])[],
+    color: number,
+    widthScreen: number,
+    offsetScreen: number,
+  ): void {
+    const widthWorld = widthScreen / RENDER_SCALE;
+    const offsetOverlay = offsetScreen / RENDER_SCALE;
+
+    for (const polygon of polygons) {
+      if (polygon.length < 2) continue;
+      const points = polygon.map((point) => worldToOverlay(this.camera, point));
+      const outline = offsetOverlay === 0 ? points : offsetPolygon(points, offsetOverlay);
+      if (outline.length < 2) continue;
+      outline.push(outline[0]);
+      renderer.polyline(outline, color, widthWorld);
+    }
+  }
+
+  /** Nhãn tên vật đang chọn, đặt phía trên hình và kẹp trong khung nhìn. */
+  private drawSelectedLabel(
+    renderer: Renderer,
+    obj: SceneObject,
+    polygons: readonly (readonly Vec2[])[],
+    env: Env,
+  ): void {
+    const size = measureText(obj.name, LABEL_PIXEL_SCALE);
+    const anchor = topCenterAnchor(polygons, this.camera);
+    if (!anchor) return;
+
+    const position = screenToOverlay(
+      clampLabelPosition(anchor, size, { width: FB_W, height: FB_H }),
+    );
+    renderer.text(
+      obj.name,
+      position.x,
+      position.y,
+      withAlpha(env.palette.selection, 0.98),
+      LABEL_TEXT_SCALE,
+      'left',
+      withAlpha(env.palette.ink, 0.85),
+    );
   }
 
   toggleDayNight(): void {
@@ -84,6 +159,20 @@ export class World implements Scene, UiActions {
     return this.selected;
   }
 
+  getDescribedObject(): SceneObject | null {
+    return this.described;
+  }
+
+  closeDescription(): void {
+    this.setDescription(null);
+  }
+
+  private setDescription(obj: SceneObject | null): void {
+    if (obj === this.described) return;
+    this.described = obj;
+    this.callbacks.onDescriptionChange?.(obj);
+  }
+
   /** Vật đang hover (do input cập nhật), hoặc `null`. */
   getHovered(): SceneObject | null {
     return this.hovered;
@@ -91,6 +180,9 @@ export class World implements Scene, UiActions {
 
   /** Cập nhật hover; chỉ gọi callback khi trạng thái đổi. */
   setHover(obj: SceneObject | null): void {
+    if (!obj) {
+      this.pointer = null;
+    }
     if (obj === this.hovered) return;
     this.hovered = obj;
     this.callbacks.onHoverChange?.(obj);
@@ -113,16 +205,22 @@ export class World implements Scene, UiActions {
       if (!bounds || !boundsContain(bounds, worldPoint)) continue;
 
       for (const poly of polygons) {
-        if (pointInPolygon(worldPoint, poly)) return obj;
+        if (pointInPolygon(worldPoint, poly)) {
+          return obj.hitTargetAt?.(worldPoint, this.currentEnv) ?? obj;
+        }
       }
     }
     return null;
   }
 
-  /** Pick theo screen rồi cập nhật hover; trả vật dưới con trỏ. */
+  /**
+   * Pick theo screen rồi cập nhật hover; trả vật dưới con trỏ. Lưu luôn vị trí
+   * con trỏ để overlay đặt nhãn tên gần đó.
+   */
   hoverFromScreen(screenPoint: Vec2): SceneObject | null {
     const hit = this.pickFromScreen(screenPoint);
     this.setHover(hit);
+    this.pointer = this.camera.screenToWorld(screenPoint);
     return hit;
   }
 
@@ -132,9 +230,39 @@ export class World implements Scene, UiActions {
    */
   clickFromScreen(screenPoint: Vec2): SceneObject | null {
     const hit = this.pickFromScreen(screenPoint);
-    this.select(hit);
-    hit?.onClick?.({ env: this.currentEnv, ui: this });
-    return hit;
+    this.pointer = this.camera.screenToWorld(screenPoint);
+    this.currentEnv.pointer = this.pointer;
+    const now = Date.now();
+    const previous = this.lastClick;
+    const closeInTime = !!previous && now - previous.time <= 450;
+    const closeInSpace = !!previous && Math.hypot(
+      screenPoint.x - previous.point.x,
+      screenPoint.y - previous.point.y,
+    ) <= 24;
+    this.doubleClickCandidate = closeInTime && closeInSpace && previous?.object
+      && (!hit || hit === previous.object)
+      ? previous.object
+      : null;
+    this.lastClick = { object: hit, point: screenPoint, time: now };
+    this.setDescription(null);
+    const target = hit ?? this.doubleClickCandidate;
+    this.select(target === this.selected ? null : target);
+    if (hit && !this.doubleClickCandidate) hit.onClick?.({ env: this.currentEnv, ui: this });
+    return target;
+  }
+
+  /** Mở mô tả khi nhận nháy đúp; nếu vật thể động né chuột, dùng mục tiêu click đơn gần nhất. */
+  describeFromScreen(screenPoint: Vec2): SceneObject | null {
+    const lastPoint = this.lastClick?.point;
+    const nearLastClick = !!lastPoint && Math.hypot(
+      screenPoint.x - lastPoint.x,
+      screenPoint.y - lastPoint.y,
+    ) <= 24;
+    const target = nearLastClick ? this.doubleClickCandidate : null;
+    this.doubleClickCandidate = null;
+    this.select(target);
+    this.setDescription(target);
+    return target;
   }
 
   private makeEnv(time: number, dt: number): Env {
@@ -144,6 +272,7 @@ export class World implements Scene, UiActions {
       dayPhase: this.theme.phase,
       palette: this.theme.palette(),
       camera: this.camera,
+      pointer: this.pointer,
     };
   }
 }

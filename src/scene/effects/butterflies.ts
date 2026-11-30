@@ -132,14 +132,27 @@ export function wingFlap(time: number, phase: number): number {
   return 0.25 + 0.75 * Math.abs(Math.sin(time * 10 + phase));
 }
 
-export function butterflyFlight(spec: ButterflySpec, time: number): ButterflyPose {
+export function butterflyFlight(spec: ButterflySpec, time: number, pointer?: Vec2 | null): ButterflyPose {
   const t = ((spec.phase + time * spec.speed) % 1 + 1) % 1;
   const point = pathPoint(BUTTERFLY_PATH, t);
   const tangent = pathTangent(BUTTERFLY_PATH, t);
+  let x = PATH_CENTER.x + (point.x - PATH_CENTER.x) * spec.pathScale + spec.offset.x;
+  let y = PATH_CENTER.y + (point.y - PATH_CENTER.y) * spec.pathScale + spec.offset.y
+    + Math.sin(time * 2.6 + spec.flapPhase) * spec.bob;
+  if (pointer) {
+    const dx = x - pointer.x;
+    const dy = y - pointer.y;
+    const distance = Math.hypot(dx, dy);
+    const proximity = Math.max(0, Math.min(1, (125 - distance) / 125));
+    const influence = proximity * proximity * (3 - 2 * proximity);
+    const angle = distance > 0.001 ? Math.atan2(dy, dx) : spec.phase * Math.PI * 2;
+    const flee = influence * 36;
+    x += Math.cos(angle) * flee;
+    y += Math.sin(angle) * flee;
+  }
   return {
-    x: PATH_CENTER.x + (point.x - PATH_CENTER.x) * spec.pathScale + spec.offset.x,
-    y: PATH_CENTER.y + (point.y - PATH_CENTER.y) * spec.pathScale + spec.offset.y
-      + Math.sin(time * 2.6 + spec.flapPhase) * spec.bob,
+    x,
+    y,
     rotation: Math.atan2(tangent.y, tangent.x) + Math.PI / 2,
   };
 }
@@ -211,7 +224,7 @@ export class Butterflies implements SceneObject {
     'Scanline polygon fill & clip',
   ];
   readonly layer = Layer.BUTTERFLY;
-  readonly interactive = false;
+  readonly interactive = true;
 
   readonly specs = BUTTERFLY_SPECS;
   readonly roots: readonly Node[];
@@ -232,9 +245,9 @@ export class Butterflies implements SceneObject {
     });
   }
 
-  private applyFlight(index: number, time: number): void {
+  private applyFlight(index: number, time: number, pointer?: Vec2 | null): void {
     const spec = this.specs[index];
-    const pose = butterflyFlight(spec, time);
+    const pose = butterflyFlight(spec, time, pointer);
     const root = this.roots[index];
     const wings = this.wingNodes[index];
     const flap = wingFlap(time, spec.flapPhase);
@@ -271,7 +284,22 @@ export class Butterflies implements SceneObject {
   }
 
   update(env: Env): void {
-    for (let i = 0; i < this.specs.length; i++) this.applyFlight(i, env.time);
+    for (let i = 0; i < this.specs.length; i++) this.applyFlight(i, env.time, env.pointer);
+  }
+
+  /** Vùng bắt chuột theo vị trí bay hiện tại của từng con. */
+  hitPolygons(env: Env): Vec2[][] {
+    return this.specs.map((spec, index) => {
+      const pose = butterflyFlight(spec, env.time, env.pointer);
+      this.applyFlight(index, env.time, env.pointer);
+      return ellipsePolygon(
+        pose.x,
+        pose.y - 3 * spec.size,
+        Math.max(14, 19 * spec.size),
+        Math.max(12, 15 * spec.size),
+        20,
+      );
+    });
   }
 
   private wingColors(tone: ButterflySpec['tone'], p: Palette): { fill: number; shade: number; highlight: number } {
@@ -348,7 +376,7 @@ export class Butterflies implements SceneObject {
   draw(r: Renderer, env: Env): void {
     const p = env.palette;
     for (let i = 0; i < this.specs.length; i++) {
-      this.applyFlight(i, env.time);
+      this.applyFlight(i, env.time, env.pointer);
       const root = this.roots[i];
       const wings = this.wingNodes[i];
       const colors = this.wingColors(this.specs[i].tone, p);

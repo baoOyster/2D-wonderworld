@@ -148,7 +148,7 @@ export class Grass implements SceneObject {
     'Quay quanh gốc bằng Node/mat3 (lay theo khóm)',
   ];
   readonly layer = Layer.GRASS;
-  readonly interactive = false;
+  readonly interactive = true;
 
   readonly tufts: readonly Tuft[];
   readonly nodes: readonly Node[];
@@ -173,8 +173,32 @@ export class Grass implements SceneObject {
   update(env: Env): void {
     for (let i = 0; i < this.tufts.length; i++) {
       const t = this.tufts[i];
-      this.nodes[i].transform.rotation = t.sway * Math.sin(env.time * SWAY_SPEED + t.phase);
+      let pointerTilt = 0;
+      if (env.pointer) {
+        const dx = env.pointer.x - t.base.x;
+        const dy = env.pointer.y - (t.base.y - 9);
+        const distance = Math.hypot(dx, dy);
+        const proximity = Math.max(0, Math.min(1, (58 - distance) / 58));
+        const influence = proximity * proximity * (3 - 2 * proximity);
+        pointerTilt = (dx >= 0 ? -1 : 1) * 0.24 * influence;
+      }
+      this.nodes[i].transform.rotation =
+        t.sway * Math.sin(env.time * SWAY_SPEED + t.phase) + pointerTilt;
     }
+  }
+
+  /** Một vùng bắt chuột gọn cho từng khóm, bao các lá sau khi lay. */
+  hitPolygons(env: Env): Vec2[][] {
+    this.update(env);
+    return this.tufts.map((_, i) => {
+      const matrix = this.nodes[i].worldMatrix();
+      const points = this.polys[i].flatMap((blade) => blade.map((point) => mat3Apply(matrix, point)));
+      const minX = Math.min(...points.map((point) => point.x)) - 2;
+      const maxX = Math.max(...points.map((point) => point.x)) + 2;
+      const minY = Math.min(...points.map((point) => point.y)) - 2;
+      const maxY = Math.max(...points.map((point) => point.y)) + 2;
+      return [vec2(minX, minY), vec2(maxX, minY), vec2(maxX, maxY), vec2(minX, maxY)];
+    });
   }
 
   draw(r: Renderer, env: Env): void {

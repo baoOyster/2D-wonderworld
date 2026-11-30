@@ -160,6 +160,7 @@ function fakeCamera() {
 function fakeWorld(initial: SceneObject | null, dayPhase = 0) {
   const environment = { dayPhase };
   let selected = initial;
+  let described: SceneObject | null = null;
   const world = {
     environment,
     toggleDayNight: vi.fn(() => {
@@ -169,12 +170,20 @@ function fakeWorld(initial: SceneObject | null, dayPhase = 0) {
       selected = obj;
     }),
     getSelected: () => selected,
+    getDescribedObject: () => described,
+    closeDescription: vi.fn(() => {
+      described = null;
+    }),
   };
   return {
     world: world as unknown as World,
     select: world.select,
     setSelected: (obj: SceneObject | null) => {
       selected = obj;
+    },
+    closeDescription: world.closeDescription,
+    setDescribed: (obj: SceneObject | null) => {
+      described = obj;
     },
   };
 }
@@ -198,7 +207,7 @@ describe('info panel', () => {
     expect(asElement(element.children[1]).textContent).toBe('Đèn lồng');
     expect(asElement(element.children[2]).textContent).toBe('Mô tả Đèn lồng');
 
-    const chips = asElement(element.children[3]).children;
+    const chips = asElement(element.children[4]).children;
     expect(chips.map((chip) => chip.textContent)).toEqual(['DDA', 'Polygon Fill']);
 
     asElement(element.children[0]).dispatch('click');
@@ -271,7 +280,7 @@ describe('mountUi', () => {
     const container = asElement(doc.createElement('div'));
     const camera = fakeCamera();
     const obj = object('cau', 'Cầu gỗ');
-    const { world, select, setSelected } = fakeWorld(obj);
+    const { world, closeDescription, setDescribed } = fakeWorld(null);
 
     const cleanup = mountUi(
       container as unknown as HTMLElement,
@@ -287,18 +296,21 @@ describe('mountUi', () => {
     const toolbar = asElement(asElement(shell.children[0]).children[0]);
     const panel = asElement(asElement(shell.children[1]).children[0]);
 
-    expect(panel.hidden).toBe(false);
-    expect(asElement(panel.children[1]).textContent).toBe('Cầu gỗ');
+    expect(panel.hidden).toBe(true);
     expect(asElement(toolbar.children[4]).textContent).toBe('Ngày');
 
     asElement(panel.children[0]).dispatch('click');
-    expect(select).toHaveBeenCalledWith(null);
+    expect(closeDescription).toHaveBeenCalledTimes(1);
     runFrame();
     expect(panel.hidden).toBe(true);
 
-    setSelected(object('hoa', 'Hoa'));
+    setDescribed(obj);
     runFrame();
     expect(panel.hidden).toBe(false);
+    expect(asElement(panel.children[1]).textContent).toBe('Cầu gỗ');
+
+    setDescribed(object('hoa', 'Hoa'));
+    runFrame();
     expect(asElement(panel.children[1]).textContent).toBe('Hoa');
 
     cleanup();

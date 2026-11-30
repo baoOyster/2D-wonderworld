@@ -220,8 +220,7 @@ export class Fireflies implements SceneObject {
 
   update(env: Env): void {
 
-    // Nhận tọa độ chuột từ scene demo (world-space).
-    // Giữ tương thích với Env chưa khai báo pointer.
+    // Nhận vị trí chuột world-space từ Env.
     if ('pointer' in env) {
       const sceneEnv = env as Env & {
         pointer?: Vec2 | null;
