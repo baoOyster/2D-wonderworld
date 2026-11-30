@@ -201,10 +201,10 @@ describe('hoa (#17)', () => {
     expect(c.a).toBe(255);
   });
 
-  it('khai báo SceneObject đúng layer, không tương tác', () => {
+  it('khai báo SceneObject tương tác đúng layer', () => {
     const f = new Flowers();
     expect(f.layer).toBe(Layer.FLOWER);
-    expect(f.interactive).toBe(false);
+    expect(f.interactive).toBe(true);
   });
 });
 
@@ -307,11 +307,11 @@ describe('bãi hoa cỏ vẽ theo độ sâu (meadow.ts)', () => {
     expect(seq).toEqual(m.order.map((it) => `${it.kind}:${it.index}`));
   });
 
-  it('createForeground trả một vật thể layer FLOWER, không tương tác', () => {
+  it('createForeground trả một vật thể tương tác layer FLOWER', () => {
     const objs = createForeground();
     expect(objs.length).toBe(1);
     expect(objs[0].layer).toBe(Layer.FLOWER);
-    expect(objs[0].interactive).toBe(false);
+    expect(objs[0].interactive).toBe(true);
   });
 
   it('vẽ được cả ngày lẫn đêm', () => {

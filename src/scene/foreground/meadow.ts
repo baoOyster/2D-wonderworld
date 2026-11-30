@@ -7,8 +7,10 @@
  * không bao giờ che vật mọc phía dưới nó.
  */
 import type { Renderer } from '../../core/renderer-types.ts';
+import { pointInPolygon } from '../../core/hit-test.ts';
+import type { Vec2 } from '../../core/vec2.ts';
 import { Layer } from '../layers.ts';
-import type { Env, SceneObject } from '../types.ts';
+import type { Env, GroundDrawable, SceneObject } from '../types.ts';
 import { Flowers } from './flowers.ts';
 import { Grass } from './grass.ts';
 
@@ -34,22 +36,52 @@ export class Meadow implements SceneObject {
   readonly description = 'Hoa nhiều màu và các khóm cỏ ở tiền cảnh, lay nhẹ theo gió.';
   readonly algorithms: readonly string[];
   readonly layer = Layer.FLOWER;
-  readonly interactive = false;
+  readonly interactive = true;
 
   readonly flowers: Flowers;
   readonly grass: Grass;
   readonly order: readonly MeadowItem[];
+  private readonly drawables: readonly GroundDrawable[];
 
   constructor(flowers = new Flowers(), grass = new Grass()) {
     this.flowers = flowers;
     this.grass = grass;
     this.order = meadowOrder(flowers, grass);
+    this.drawables = this.order.map((it) => ({
+      y: it.y,
+      draw: it.kind === 'flower'
+        ? (r, env) => this.flowers.drawFlower(r, env.palette, it.index, env.dayPhase)
+        : (r, env) => this.grass.drawTuft(r, env.palette, it.index),
+    }));
     this.algorithms = [...flowers.algorithms, ...grass.algorithms, 'Thuật toán hoạ sĩ (sắp theo y gốc)'];
   }
 
   update(env: Env): void {
     this.flowers.update(env);
     this.grass.update(env);
+  }
+
+  groundDrawables(): readonly GroundDrawable[] {
+    return this.drawables;
+  }
+
+  hitPolygons(env: Env): Vec2[][] {
+    return [...this.flowers.hitPolygons(env), ...this.grass.hitPolygons(env)];
+  }
+
+  /** Trả về Hoa hoặc Cỏ theo đúng thứ tự hoạ sĩ, để panel hiện đúng mô tả. */
+  hitTargetAt(point: Vec2, env: Env): SceneObject | null {
+    const flowerPolygons = this.flowers.hitPolygons(env);
+    const grassPolygons = this.grass.hitPolygons(env);
+    for (let i = this.order.length - 1; i >= 0; i--) {
+      const item = this.order[i];
+      const polygons = item.kind === 'flower' ? flowerPolygons : grassPolygons;
+      const polygon = polygons[item.index];
+      if (polygon && pointInPolygon(point, polygon)) {
+        return item.kind === 'flower' ? this.flowers : this.grass;
+      }
+    }
+    return null;
   }
 
   draw(r: Renderer, env: Env): void {

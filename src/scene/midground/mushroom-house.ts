@@ -16,12 +16,13 @@
  */
 import { lerpColor, withAlpha } from '../../core/color.ts';
 import { ellipsePolygon, mat3Apply, transformPoints } from '../../core/mat3.ts';
+import { pointInPolygon } from '../../core/hit-test.ts';
 import { Node } from '../../core/node.ts';
 import type { Palette } from '../../core/palette.ts';
 import type { Renderer, ShapeStyle } from '../../core/renderer-types.ts';
 import { vec2, type Vec2 } from '../../core/vec2.ts';
 import { Layer } from '../layers.ts';
-import type { Env, SceneObject } from '../types.ts';
+import type { ClickContext, Env, SceneObject } from '../types.ts';
 
 // ---------------------------------------------------------------------------
 // Hình học (theo layout.md)
@@ -224,8 +225,10 @@ export class MushroomHouse implements SceneObject {
     this.doorHinge.transform.scaleX = 1 - DOOR_MIN_WIDTH_LOSS * ease;
   }
 
-  /** Bấm vào nhà: mở cửa nếu đang đóng, đóng nếu đang mở. */
-  onClick(): void {
+  /** Chỉ bấm trực tiếp vào cửa mới đổi trạng thái đóng/mở. */
+  onClick(ctx: ClickContext): void {
+    const pointer = ctx.env.pointer;
+    if (!pointer || !pointInPolygon(pointer, this.poly(this.root, doorPolygon(3), HOUSE_BASE))) return;
     this.toggleDoor();
   }
 

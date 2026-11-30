@@ -32,29 +32,35 @@ export function mountUi(container: HTMLElement, engine: UiEngine, world: World):
   container.appendChild(shell);
 
   const panel = createInfoPanel(panelRoot, {
-    onClose: () => world.select(null),
+    onClose: () => world.closeDescription(),
   });
   const toolbar = createToolbar(toolbarRoot, { engine, world });
 
-  let lastSelected: SceneObject | null | undefined;
+  let lastDisplayed: SceneObject | null | undefined;
+  let lastPanelPhase = Number.NaN;
   let frame = 0;
   let stopped = false;
 
   const tick = (): void => {
     if (stopped) return;
 
-    const selected = world.getSelected();
-    if (selected !== lastSelected) {
-      lastSelected = selected;
-      panel.setObject(selected);
+    const displayed = world.getDescribedObject();
+    const panelPhase = Math.round(world.environment.dayPhase * 10) / 10;
+    if (displayed !== lastDisplayed) {
+      lastDisplayed = displayed;
+      lastPanelPhase = panelPhase;
+      panel.setObject(displayed, world.environment.palette);
+    } else if (displayed && panelPhase !== lastPanelPhase) {
+      lastPanelPhase = panelPhase;
+      panel.setPalette(world.environment.palette);
     }
     toolbar.sync();
 
     frame = requestAnimationFrame(tick);
   };
 
-  lastSelected = world.getSelected();
-  panel.setObject(lastSelected);
+  lastDisplayed = world.getDescribedObject();
+  panel.setObject(lastDisplayed, world.environment.palette);
   frame = requestAnimationFrame(tick);
 
   return () => {

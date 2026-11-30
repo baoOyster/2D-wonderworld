@@ -121,9 +121,11 @@ describe('World selection & callbacks', () => {
     expect(clicked).toEqual([obj]);
     expect(events).toEqual([obj]);
 
-    // Click lại cùng vật: không lặp callback selection.
+    // Click lại cùng vật: bỏ chọn và không gọi hành động lần hai trong nháy đúp.
     world.clickFromScreen(screenOf(camera, vec2(50, 50)));
-    expect(events).toEqual([obj]);
+    expect(world.getSelected()).toBeNull();
+    expect(clicked).toEqual([obj]);
+    expect(events).toEqual([obj, null]);
 
     world.clickFromScreen(screenOf(camera, vec2(300, 300)));
     expect(world.getSelected()).toBeNull();
@@ -206,7 +208,7 @@ describe('World update / draw', () => {
     expect(calls[0].points).toHaveLength(5);
   });
 
-  it('drawOverlay chỉ vẽ tiêu đề + gợi ý khi chưa chọn', () => {
+  it('drawOverlay không vẽ chữ giữa cảnh khi không hover', () => {
     const camera = new Camera();
     const world = new World(camera, [], new DayNightCycle());
     let polylines = 0;
@@ -221,7 +223,27 @@ describe('World update / draw', () => {
     } as unknown as Renderer;
     world.drawOverlay(fake);
     expect(polylines).toBe(0);
-    expect(texts).toContain('Thế giới cổ tích');
+    expect(texts).toHaveLength(0);
+  });
+
+  it('chọn đối tượng con do nhóm vẽ tổng hợp phân giải', () => {
+    const camera = new Camera();
+    const child = makeObject('flower', {
+      layer: 1,
+      interactive: true,
+      polygons: [square(20, 20, 80, 80)],
+    });
+    const parent = {
+      ...makeObject('meadow', {
+        layer: 1,
+        interactive: true,
+        polygons: [square(20, 20, 80, 80)],
+      }),
+      hitTargetAt: () => child,
+    };
+    const world = new World(camera, [parent], new DayNightCycle());
+
+    expect(world.pickAt(vec2(50, 50))).toBe(child);
   });
 
   it('toggleDayNight chuyển theme sang đêm sau transition', () => {

@@ -15,6 +15,8 @@ export interface InputWorld {
   /** Nếu có, dùng để cập nhật cả hover lẫn vị trí con trỏ cho nhãn overlay. */
   hoverFromScreen?(screenPoint: Vec2): SceneObject | null;
   clickFromScreen(screenPoint: Vec2): SceneObject | null;
+  describeFromScreen?(screenPoint: Vec2): SceneObject | null;
+  closeDescription?(): void;
   toggleDayNight(): void;
   select(obj: SceneObject | null): void;
 }
@@ -74,8 +76,8 @@ function isTypingTarget(target: EventTarget | null): boolean {
 /**
  * Gắn chuột/bàn phím vào canvas và điều khiển `camera` + `world`.
  *
- * - Chuột trái: chọn vật trên cùng / bỏ chọn khi bấm nền.
- * - Di chuột: cập nhật hover + đổi cursor.
+ * - Click đơn: chọn vật trên cùng / bỏ chọn khi bấm nền; nháy đúp mở mô tả.
+ * - Di chuột: cập nhật phản ứng chuyển động + đổi cursor.
  * - Cuộn: zoom quanh con trỏ (1×–3×).
  * - Giữ chuột giữa/phải hoặc `Space` + kéo trái: pan (camera tự clamp).
  * - `N` ngày/đêm, `+`/`-` zoom, `0` reset, `Esc` bỏ chọn.
@@ -183,6 +185,10 @@ export function attachInput(
     event.preventDefault();
   };
 
+  const onDoubleClick = (event: MouseEvent): void => {
+    world.describeFromScreen?.(screenOf(event));
+  };
+
   const onKeyDown = (event: KeyboardEvent): void => {
     if (isTypingTarget(event.target)) return;
 
@@ -210,6 +216,7 @@ export function attachInput(
         break;
       case 'Escape':
       case 'Esc':
+        world.closeDescription?.();
         world.select(null);
         world.setHover(null);
         break;
@@ -236,6 +243,7 @@ export function attachInput(
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
   canvas.addEventListener('pointerleave', onPointerLeave);
+  canvas.addEventListener('dblclick', onDoubleClick);
   canvas.addEventListener('wheel', onWheel, { passive: false });
   canvas.addEventListener('contextmenu', onContextMenu);
   view?.addEventListener('keydown', onKeyDown);
@@ -248,6 +256,7 @@ export function attachInput(
     canvas.removeEventListener('pointerup', onPointerUp);
     canvas.removeEventListener('pointercancel', onPointerUp);
     canvas.removeEventListener('pointerleave', onPointerLeave);
+    canvas.removeEventListener('dblclick', onDoubleClick);
     canvas.removeEventListener('wheel', onWheel);
     canvas.removeEventListener('contextmenu', onContextMenu);
     view?.removeEventListener('keydown', onKeyDown);

@@ -629,13 +629,15 @@ Demo thử tay: `?demo=world`.
 
 ### Panel thông tin
 
-- `createInfoPanel(root, { onClose })` dựng `aside` với tiêu đề, mô tả và danh
-  sách chip thuật toán. Nội dung đặt qua `textContent`, không `innerHTML`.
-- `setObject(obj | null)` chỉ vẽ lại khi vật đổi; `null` ẩn panel. Đóng bằng nút
-  `×` hoặc `Esc` → `onClose` (lớp gọi `world.select(null)`).
+- `createInfoPanel(root, { onClose })` dựng nhãn giấy ở góc phải, có tên và mô tả
+  được vẽ bằng font bitmap tiếng Việt tự cài; nội dung ngữ nghĩa dùng `textContent`.
+- `setObject(obj | null)` cập nhật tên/mô tả; chỉ nháy đúp vật thể mới mở nhãn,
+  còn `null` ẩn nhãn. Đóng bằng nút `×` hoặc `Esc` → `onClose`.
+  Danh sách thuật toán
+  vẫn có cho công nghệ hỗ trợ nhưng không hiện trong giao diện kể chuyện.
 - `aria-live="polite"`, tiêu đề gắn `aria-labelledby`, nút đóng có `aria-label`.
   Panel `pointer-events: auto` còn shell `none`, nên click ngoài panel vẫn xuống
-  canvas; dưới 720 px chuyển thành bottom sheet cao tối đa 40vh.
+  canvas; nhãn vẫn ở góc phải trên cả màn hình hẹp.
 
 ### Toolbar
 
@@ -649,42 +651,40 @@ Demo thử tay: `?demo=world`.
 ### Gắn UI
 
 - `mountUi(container, engine, world)` tạo shell + toolbar + panel, chạy một vòng
-  `requestAnimationFrame` đồng bộ lựa chọn/nhãn; trả hàm cleanup huỷ vòng lặp và
+  `requestAnimationFrame` đồng bộ vật thể đang xem mô tả; trả hàm cleanup huỷ vòng lặp và
   gỡ DOM/listener.
 - `UiEngine` chỉ cần `{ camera, framebuffer }`; `main.ts` sẽ gọi một dòng ở #26.
 
-## #25 — Hover label, selection outline & camera polish
+## #25 — Click chọn, nháy đúp xem mô tả & camera polish
 
 Mã nguồn: `src/scene/world.ts` (overlay), `src/scene/overlay.ts`,
 `src/core/input.ts` (edge case), UI dùng lại #24.
 Test: `tests/overlay.test.ts`, bổ sung `tests/world.test.ts`.
-Demo thử tay: `?demo=world` (hover/chọn/kéo/zoom/`N`).
+Demo thử tay: `?demo=world` (click chọn, nháy đúp xem mô tả, kéo/zoom/`N`).
 
 ### Outline trong screen space
 
 - Overlay renderer dùng camera `scale(RENDER_SCALE)` nên điểm world cần đổi
   `screen = camera.worldToScreen(p)` rồi `overlay = screen / RENDER_SCALE`; lúc
   vẽ overlay nhân lại `RENDER_SCALE`. Nhờ vậy viền **bám đúng vật khi zoom/pan**
-  nhưng độ dày luôn tính bằng pixel màn hình (3 px cho chọn, 1 px cho hover).
+  nhưng độ dày luôn tính bằng pixel màn hình (3 px cho chọn).
 - Viền chọn vẽ `polyline` kín trên từng `hitPolygons`, đẩy ra ngoài 2 px bằng
   pháp tuyến trung bình hai cạnh kề mỗi đỉnh (`offsetPolygon`, dùng dấu diện
   tích để đúng cả hai chiều quay) → tách khỏi viền mực `ink`.
-- Màu `palette.selection`, alpha pulse `0.65 + 0.35·(0.5 + 0.5·sin(2π·0.8·t))`
-  theo `env.time` (không random). Hover object **đang chọn** bỏ viền hover để
-  không nhấp nháy; vẫn hiện nhãn tên.
-- Thứ tự vẽ: viền hover → viền chọn → nhãn hover → tiêu đề/gợi ý.
+- Click đơn ghim viền chọn màu `palette.selection`, alpha pulse
+  `0.65 + 0.35·(0.5 + 0.5·sin(2π·0.8·t))` theo `env.time`; click lại vật đó
+  bỏ chọn và tắt viền.
+- Nhãn tên dùng font bitmap và được neo phía trên vật đang chọn. Hover không vẽ
+  viền hay nhãn; chỉ cập nhật cursor và phản ứng chuyển động của cảnh.
+- Thứ tự vẽ: viền chọn → nhãn tên. Không phủ tiêu đề hay hướng dẫn lên vùng trời.
 
-### Nhãn hover & tiêu đề
+### Nhãn tên và mô tả
 
-- Khi hover, `World.hoverFromScreen` lưu vị trí con trỏ (pixel screen). Nhãn đặt
-  lệch `+12 px`, kẹp trong `[8, FB − kích thước − 8]`; nếu không có vị trí con
-  trỏ thì lấy tâm-trên hộp bao `hitPolygons` (`topCenterAnchor`).
+- Click đơn chọn vật ở trên cùng theo `hitPolygons`; click lại cùng vật sẽ bỏ chọn.
+- Nháy đúp cùng vật mở thẻ giấy tên và mô tả ở góc trên phải. Nếu vật đang di
+  chuyển né con trỏ, mục tiêu click đơn gần nhất được giữ để nhận nháy đúp.
 - Nhãn dùng font bitmap qua `Renderer.text` (overlay scale 1 ⇒ 2 px font),
-  màu `selection`, bóng `ink`. Kích thước đo bằng `measureText` cùng cấp pixel
-  để clamp khớp.
-- Tiêu đề "Thế giới cổ tích" (scale 2 ⇒ 3 px font ở Full HD) + dòng gợi ý
-  (`N`, `+`/`−`, `0`, cuộn) đặt giữa vùng trời phía trên, có bóng để đọc trên
-  nền sáng/tối.
+  màu `selection`, bóng `ink`, được clamp trong khung nhìn.
 
 ### Camera & edge cases
 
@@ -1059,10 +1059,10 @@ File: `src/scene/foreground/flowers.ts`, `grass.ts`, `ground.ts`, `meadow.ts`, t
 
 ## #19 — Cầu gỗ: DDA, Bresenham, Polygon Fill và biến đổi 2D
 
-**Người thực hiện:** Trần Viết Thụ  
-**Issue:** #19  
-**Nhánh:** `feat/bridge`  
-**Mã nguồn:** `src/scene/lakeside/bridge.ts`  
+**Người thực hiện:** Trần Viết Thụ
+**Issue:** #19
+**Nhánh:** `feat/bridge`
+**Mã nguồn:** `src/scene/lakeside/bridge.ts`
 **Kiểm thử:** `tests/bridge.test.ts`
 
 ### 1. Mục tiêu
@@ -1543,3 +1543,641 @@ Các màu lấy từ palette hiện tại; nấm lớn có halo alpha nhẹ ban 
 Thỏ tại `(346, 585)` ghép thân, đầu, tai và đuôi vào một mask có outline; chân trước/sau là mask viền riêng vẽ phía trên. Tai là Node con, vểnh theo `env.pointer`. Click gọi `select` và khởi động bước nhảy parabol 0,6 giây với squash nhẹ khi tiếp đất; hit polygons bao thân và đầu.
 
 Hai chim dùng midpoint ellipse cho thân, polygon cho cánh và mỏ. Cánh là Node riêng vỗ theo sin; tọa độ bay ngang wrap trong vùng trời phía phải. Alpha giảm dần khi `dayPhase` tiến tới 0,4 để chim chỉ hiện ban ngày. Khi pointer đến gần, nhịp vỗ tăng nhanh và chim bật lên rồi hạ về quỹ đạo theo hàm suy giảm.
+
+## #23 — Đom đóm phát sáng, Alpha Blending & tương tác bầy
+
+**Issue:** #23
+**Nhánh:** `feat/fireflies`
+**Mã nguồn:** `src/scene/effects/fireflies.ts`, `src/scene/effects/index.ts`
+**Kiểm thử:** `tests/fireflies.test.ts`
+**Demo:** `?demo=scene&phase=night`
+
+### 1. Mục tiêu
+
+Xây dựng bầy đom đóm phát sáng trong khung cảnh rừng cổ tích 2D, xuất hiện chủ yếu vào ban đêm quanh cây cổ thụ, hốc cây, tán cây và nhà nấm.
+
+Các thuật toán và kỹ thuật được sử dụng:
+
+- **Midpoint Circle:** Vẽ lõi và các vòng sáng của đom đóm.
+- **Alpha Blending:** Tạo hiệu ứng quầng sáng bán trong suốt.
+- **Sin/Cos Animation:** Mô phỏng chuyển động bay tự nhiên.
+- **Pulse Animation:** Điều chỉnh độ sáng theo thời gian.
+- **Smoothstep:** Chuyển đổi độ hiển thị giữa ngày và đêm.
+- **Pointer Interaction:** Mô phỏng một số đom đóm bay nhẹ về phía con trỏ chuột.
+- **Burst Animation:** Tạo hiệu ứng tản bầy và hội tụ trở lại khi click.
+- **Polygon Hit-test:** Xác định vùng tương tác với bầy đom đóm.
+
+Bầy đom đóm được xây dựng thành một `SceneObject` độc lập, sử dụng `Node` để quản lý vị trí và `Renderer` để hiển thị.
+
+### 2. Dữ liệu và phân bố đom đóm
+
+Bầy được khởi tạo gồm **100 con đom đóm**, với vị trí đích, độ trễ bay ra, bán kính lõi và pha chuyển động riêng biệt.
+
+Thông tin mỗi con được biểu diễn bằng `FireflyData`:
+
+| Thuộc tính | Ý nghĩa |
+|---|---|
+| `anchor` | Vùng đích trong world-space sau khi bay khỏi hốc |
+| `phase` | Pha chuyển động và nhấp nháy |
+| `radius` | Bán kính lõi sáng |
+| `group` | Nhóm phân bố trong khung cảnh |
+| `emergeDelay` | Độ trễ để từng con bay ra khỏi hốc cây |
+
+Tất cả đom đóm xuất hiện ở miệng hốc `(250, 332)`, lần lượt bay tới vùng đích rồi tiếp tục lượn quanh đó. Phân bố gồm:
+
+- 40 con quanh tán cây.
+- 35 con lơ lửng trên các luống hoa.
+- 25 con rải trên toàn cảnh, gồm nhà, lối đi, hồ và bầu trời.
+
+Bán kính lõi nằm trong khoảng 2–2,64 đơn vị world.
+
+Mỗi đom đóm sử dụng một `Node` riêng để quản lý tọa độ. Các Node được tạo một lần trong constructor, không cấp phát lại trong mỗi khung hình.
+
+Các vị trí được sinh xác định bằng các dãy lệch pha thay vì lưới đều. Hốc cây chỉ là điểm xuất phát; bầy phân tán rộng khắp cảnh với mật độ cao hơn quanh tán cây và luống hoa.
+
+### 3. Thuật toán Midpoint Circle
+
+Hình dạng đom đóm được tạo bằng các hình tròn đặc thông qua `Renderer.circle()`.
+
+Renderer sử dụng thuật toán Midpoint Circle của module Raster.
+
+Thuật toán tận dụng tính đối xứng 8 phần của đường tròn, chỉ cần tính toán các điểm trên 1/8 cung và suy ra những điểm đối xứng còn lại.
+
+Tham số quyết định ban đầu:
+
+`d = 1 - r`
+
+Trong đó `r` là bán kính đường tròn.
+
+Quá trình cập nhật:
+
+- Nếu `d < 0`: chọn pixel theo hướng Đông (E).
+- Nếu `d >= 0`: chọn pixel theo hướng Đông Nam (SE).
+- Các điểm đối xứng được suy ra để hoàn thiện đường tròn.
+
+Đối với hình tròn đặc, các pixel bên trong được tô theo từng dòng quét.
+
+Độ phức tạp:
+
+- Đường tròn dạng viền: `O(r)`.
+- Đường tròn đặc: `O(r²)`.
+
+Mỗi đom đóm được thể hiện bằng:
+
+1. Một lõi hình tròn nhỏ.
+2. Một lớp viền mảnh quanh lõi.
+3. Ba hình tròn bán trong suốt có bán kính tăng dần.
+
+Các vòng sáng không sử dụng `CanvasRenderingContext2D.shadowBlur`, bảo đảm tuân thủ cách vẽ raster của dự án.
+
+### 4. Alpha Blending và hiệu ứng phát sáng
+
+Hiệu ứng quầng sáng được tạo bằng cách chồng nhiều hình tròn có độ trong suốt khác nhau.
+
+Các bán kính quầng sáng:
+
+| Lớp | Bán kính | Alpha cơ sở |
+|---|---:|---:|
+| Ngoài | 14 | 0.07 |
+| Giữa | 9 | 0.13 |
+| Trong | 5 | 0.22 |
+
+Các lớp được vẽ theo thứ tự từ ngoài vào trong.
+
+Màu được lấy từ Palette:
+
+- `firefly`: màu lõi sáng.
+- `fireflyGlow`: màu quầng sáng.
+
+Hàm `withAlpha()` được sử dụng để thay đổi độ trong suốt theo từng khung hình.
+
+Công thức Alpha Blending theo phương pháp Source-over:
+
+`Aout = As + Ad × (1 - As)`
+
+Với mỗi kênh màu:
+
+`Cout = (Cs × As + Cd × Ad × (1 - As)) / Aout`
+
+Trong đó:
+
+- `Cs`: màu nguồn.
+- `Cd`: màu nền.
+- `As`: alpha của nguồn.
+- `Ad`: alpha của nền.
+- `Aout`: alpha kết quả.
+
+Nhờ Alpha Blending, các vòng sáng chồng lên nhau tạo vùng sáng mạnh hơn gần lõi và mờ dần ra ngoài.
+
+Lõi có viền mảnh khoảng 1 px, sử dụng tông màu cùng họ xanh-vàng đậm. Các vòng quầng sáng không có viền.
+
+### 5. Chuyển động đom đóm bằng Sin/Cos
+
+Mỗi đom đóm chuyển động xung quanh vị trí neo bằng tổng của nhiều sóng lượng giác.
+
+Tọa độ theo thời gian:
+
+`x(t) = x0 + 13sin(0.73t + φ) + 6sin(1.41t + 1.7φ)`
+
+`y(t) = y0 + 12cos(0.57t + φ) + 5sin(1.12t + 2.1φ)`
+
+Trong đó:
+
+- `(x0, y0)`: vị trí neo.
+- `t`: thời gian tính bằng giây.
+- `φ`: pha riêng của từng con.
+- Các hệ số trước sin/cos quyết định biên độ dao động.
+- Các hệ số nhân với `t` quyết định tần số dao động.
+
+Việc kết hợp các sóng có tần số khác nhau giúp đom đóm bay theo quỹ đạo uốn lượn, thay vì đường thẳng hoặc một đường tròn cố định.
+
+Hàm `fireflyPosition()` tính tọa độ dựa trên thời gian và dữ liệu từng con.
+
+Chuyển động có tính xác định: cùng dữ liệu đầu vào và cùng thời gian sẽ tạo ra cùng vị trí.
+
+Không sử dụng `Math.random()` trong `update()` hoặc `draw()`.
+
+### 6. Hiệu ứng nhấp nháy – Pulse Animation
+
+Mỗi con có một chu kỳ nhấp nháy riêng.
+
+Giá trị nhấp nháy được tính theo:
+
+`pulse(t) = max(0, sin((1.6 + 0.11φ)t + φ))^1.5`
+
+Trong đó:
+
+- `t`: thời gian.
+- `φ`: pha riêng.
+- `pulse`: giá trị trong khoảng `[0, 1]`.
+
+Khi `pulse` gần 1, đom đóm phát sáng mạnh.
+
+Khi `pulse` bằng 0, đom đóm bước vào khoảng tối.
+
+Độ sáng thực tế được kết hợp với trạng thái ngày/đêm và hiệu ứng Burst:
+
+`strength = visibility × min(1, pulse + 0.65 × burst)`
+
+Bán kính lõi cũng thay đổi nhẹ theo `pulse`, giúp tạo cảm giác ánh sáng sống động.
+
+Do mỗi con có pha và tần số khác nhau, cả bầy không nhấp nháy đồng thời.
+
+### 7. Chuyển đổi ngày/đêm bằng Smoothstep
+
+Đom đóm chỉ hiển thị khi trời chuyển sang tối.
+
+Độ hiển thị được tính bằng:
+
+`visibility = smoothstep(0.45, 0.8, dayPhase)`
+
+Trong đó:
+
+- `dayPhase = 0`: ban ngày.
+- `dayPhase = 1`: ban đêm.
+- `0.45`: ngưỡng bắt đầu xuất hiện.
+- `0.8`: ngưỡng đạt độ hiển thị đầy đủ.
+
+Công thức Smoothstep:
+
+`s = clamp((x - edge0) / (edge1 - edge0), 0, 1)`
+
+`result = s²(3 - 2s)`
+
+Kết quả:
+
+- `dayPhase <= 0.45`: không hiển thị.
+- `0.45 < dayPhase < 0.8`: tăng dần độ sáng.
+- `dayPhase >= 0.8`: hiển thị đầy đủ.
+
+Khi `visibility <= 0`, hàm `draw()` kết thúc ngay, không thực hiện các lệnh vẽ đom đóm.
+
+Đồng thời, `hitPolygons()` trả về danh sách rỗng để đom đóm không nhận tương tác trong chế độ ban ngày.
+
+### 8. Tương tác với con trỏ chuột
+
+Khi người dùng di chuyển chuột tới gần bầy đom đóm, một số con sẽ dịch chuyển nhẹ về phía con trỏ.
+
+Tọa độ chuột được lấy từ hệ thống Input và chuyển sang world-space.
+
+Trong demo cảnh chung, tọa độ được truyền qua `env.pointer` và kết nối với:
+
+`Fireflies.setPointer(point)`
+
+Hàm `setPointer()` lưu tọa độ con trỏ hiện tại. Khi chuột rời vùng hiển thị, con trỏ được đặt thành `null`.
+
+Khoảng cách từ đom đóm đến con trỏ:
+
+`distance = sqrt((mouseX - x)² + (mouseY - y)²)`
+
+Hệ số hút được điều chỉnh theo khoảng cách:
+
+`attraction = pointerInfluence × smoothstep(180, 0, distance) × 0.25`
+
+Trong đó:
+
+- `pointerInfluence`: mức ảnh hưởng hiện tại của chuột.
+- `distance`: khoảng cách đến con trỏ.
+- `180`: phạm vi ảnh hưởng.
+- `0.25`: hệ số hút.
+
+Vị trí được điều chỉnh:
+
+`xNew = x + (mouseX - x) × attraction`
+
+`yNew = y + (mouseY - y) × attraction`
+
+Chỉ một phần bầy, cụ thể các phần tử thỏa mãn `i % 3 === 0`, chịu ảnh hưởng trực tiếp của con trỏ.
+
+Khi chuột rời xa, `pointerInfluence` giảm dần và các con trở lại chuyển động sin/cos bình thường.
+
+Việc thay đổi mức ảnh hưởng theo thời gian giúp hạn chế dịch chuyển đột ngột.
+
+### 9. Hiệu ứng Burst khi click
+
+Khi click vào bầy đom đóm ban đêm, hiệu ứng Burst được kích hoạt.
+
+Các con tạm thời tản ra khỏi vị trí hiện tại, đồng thời tăng độ sáng, sau đó hội tụ trở lại trong khoảng 1 giây.
+
+Hàm điều chỉnh mức tản bầy:
+
+`burst(t) = sin(πt) × (1 - 0.35t)`
+
+Áp dụng khi:
+
+`0 <= t < 1`
+
+Ngoài khoảng này:
+
+`burst(t) = 0`
+
+Trong đó `t` là thời gian tính từ lúc click.
+
+Mỗi con có một hướng tản riêng:
+
+`angle = phase + i × 2.399963`
+
+Độ dịch chuyển:
+
+`offsetX = 25 × burst(t) × cos(angle)`
+
+`offsetY = 25 × burst(t) × sin(angle)`
+
+Vị trí mới:
+
+`xNew = xBase + offsetX`
+
+`yNew = yBase + offsetY`
+
+Khi hiệu ứng bắt đầu:
+
+1. Gọi `onClick()`.
+2. Gọi `ctx.ui.select(this)` để chọn bầy đom đóm.
+3. Lưu thời gian bắt đầu Burst.
+4. Tăng mức sáng và dịch chuyển các con theo hướng riêng.
+5. Giảm dần mức tản và đưa bầy trở lại quỹ đạo ban đầu.
+
+Hiệu ứng không thay đổi vị trí neo cố định, chỉ cộng thêm độ dịch chuyển tạm thời.
+
+Sau khoảng 1 giây, `burst = 0`, bầy tiếp tục chuyển động tự nhiên.
+
+### 10. Hit-test và SceneObject
+
+Bầy đom đóm được quản lý bởi lớp `Fireflies`, triển khai interface `SceneObject`.
+
+Thông tin vật thể:
+
+| Thuộc tính | Giá trị |
+|---|---|
+| `id` | `fireflies` |
+| `name` | Đom đóm |
+| `layer` | `Layer.FIREFLY = 41` |
+| `interactive` | `true` |
+
+Các phương thức chính:
+
+| Phương thức | Chức năng |
+|---|---|
+| `update(env)` | Cập nhật vị trí và ảnh hưởng của con trỏ |
+| `draw(renderer, env)` | Vẽ lõi và quầng sáng |
+| `hitPolygons(env)` | Trả về vùng nhận click |
+| `onClick(ctx)` | Kích hoạt lựa chọn và Burst |
+| `setPointer(point)` | Cập nhật vị trí con trỏ |
+
+Hit-test được xây dựng bằng:
+
+- Tối đa 100 đa giác 12 đỉnh xấp xỉ hình tròn, mỗi vùng bám theo một đom đóm đã bay ra.
+- Không dùng vùng bao lớn quanh hốc cây để tránh bắt nhầm click lên cây và các vật thể phía dưới.
+
+Tọa độ hit-test sử dụng hệ tọa độ world-space.
+
+Trong chế độ ban ngày, `hitPolygons()` trả về danh sách rỗng.
+
+Nhờ đó, đom đóm không bị chọn khi đang ẩn.
+
+Layer `FIREFLY = 41` bảo đảm bầy được hiển thị phía trên các đối tượng chính của cảnh như cây, nhà nấm, hồ nước và cầu.
+
+### 11. Tổ chức dữ liệu và hiệu năng
+
+Bầy được quản lý bằng một `Node` gốc và 100 Node con.
+
+Cấu trúc:
+
+```text
+Fireflies
+└── root: Node
+    ├── fireflyNodes[0]
+    ├── fireflyNodes[1]
+    ├── ...
+    └── fireflyNodes[15]
+```
+
+Các đối tượng Node được khởi tạo một lần.
+
+Trong mỗi khung hình:
+
+1. Đọc thời gian và trạng thái ngày/đêm.
+2. Cập nhật ảnh hưởng của con trỏ.
+3. Tính vị trí từng con bằng sin/cos.
+4. Áp dụng dịch chuyển Burst nếu đang hoạt động.
+5. Tính độ sáng Pulse.
+6. Vẽ các vòng quầng sáng và lõi.
+
+Với `N` đom đóm và bán kính quầng sáng giới hạn nhỏ, số đối tượng cần xử lý trong mỗi khung là cố định.
+
+Phần cập nhật vị trí có độ phức tạp:
+
+`O(N)`
+
+Chi phí vẽ phụ thuộc số vòng sáng và số pixel của các hình tròn đặc.
+
+Không dùng `shadowBlur` hoặc tạo lại Node trong mỗi frame, giúp hạn chế chi phí xử lý không cần thiết.
+
+### 12. Kiểm thử
+
+Sử dụng Vitest với file:
+
+`tests/fireflies.test.ts`
+
+**Kiểm thử dữ liệu và hình học:**
+
+- Khởi tạo đúng 100 đom đóm: 40 quanh tán, 35 trên luống hoa, 25 rải khắp thế giới.
+- Cả 100 con đều xuất phát ở miệng hốc, bay tới vùng đích theo độ trễ riêng rồi lượn trong vùng đó.
+- Các Node con được tạo đầy đủ.
+- Tọa độ luôn là giá trị hữu hạn.
+- Vị trí thay đổi theo thời gian.
+- Layer được thiết lập đúng.
+
+**Kiểm thử hiển thị:**
+
+- Ban ngày không vẽ đom đóm.
+- Ban đêm thực hiện các lệnh vẽ hình tròn.
+- Giá trị Pulse nằm trong khoảng `[0, 1]`.
+- Độ hiển thị tăng theo `dayPhase`.
+
+**Kiểm thử tương tác:**
+
+- Ban ngày không tạo vùng nhận click.
+- Ban đêm có vùng hit-test.
+- Click chọn đúng đối tượng.
+- Click ban ngày không kích hoạt hiệu ứng.
+- Khi con trỏ đến gần, các đom đóm được chọn dịch chuyển về phía chuột.
+- Khi con trỏ rời xa, chúng trở lại quỹ đạo ban đầu.
+
+**Kiểm thử trực quan:**
+
+- Đom đóm xuất hiện trong cảnh ban đêm.
+- Bầy chuyển động tự nhiên.
+- Click khiến bầy tản ra.
+- Các con hội tụ trở lại sau hiệu ứng.
+- Một số con phản ứng với con trỏ chuột.
+
+Các lệnh kiểm tra:
+
+```bash
+npx vitest run tests/fireflies.test.ts
+npm test
+npm run build
+```
+
+### 13. Demo
+
+**Chế độ ban ngày:**
+
+`http://localhost:5173/?demo=scene&phase=day`
+
+Kết quả mong đợi:
+
+- Không thấy đom đóm.
+- Không thể click chọn bầy.
+- Không thực hiện lệnh vẽ đom đóm.
+
+**Chế độ ban đêm:**
+
+`http://localhost:5173/?demo=scene&phase=night`
+
+Kết quả đã quan sát:
+
+- Đom đóm xuất hiện quanh cây cổ thụ và nhà nấm.
+- Các con chuyển động theo quỹ đạo riêng.
+- Click vào bầy kích hoạt hiệu ứng tản ra.
+- Bầy hội tụ trở lại sau hiệu ứng.
+- Một số đom đóm dịch chuyển theo con trỏ.
+
+Các minh họa dự kiến:
+
+- `docs/images/fireflies/fireflies-night.gif`
+- `docs/images/fireflies/fireflies-day.png`
+
+### 14. Kết luận
+
+Issue #23 kết hợp các thuật toán raster, pha trộn màu và animation để tạo bầy đom đóm phát sáng có khả năng tương tác.
+
+Các điểm chính:
+
+- Midpoint Circle tạo hình lõi và quầng sáng.
+- Alpha Blending tạo hiệu ứng ánh sáng nhiều lớp.
+- Sin/Cos tạo chuyển động bay liên tục và khác pha.
+- Pulse tạo hiệu ứng nhấp nháy.
+- Smoothstep điều khiển độ hiển thị theo ngày/đêm.
+- Pointer Interaction tạo phản ứng nhẹ với con trỏ chuột.
+- Burst Animation tạo hiệu ứng tản bầy rồi hội tụ.
+- Polygon Hit-test hỗ trợ tương tác.
+- Node và SceneObject giúp tổ chức thành phần độc lập trong cảnh.
+
+Giải pháp sử dụng các phép toán đồ họa 2D đã triển khai sẵn trong dự án, không phụ thuộc vào hiệu ứng Canvas dựng sẵn, đồng thời đáp ứng mục tiêu minh họa thuật toán của 2D-Wonderworld.
+
+## #20 — Đá ven hồ, sỏi & lau sậy
+
+File: `src/scene/rocks/rocks.ts` (đá, sỏi), `src/scene/rocks/reeds.ts` (lau sậy), `src/scene/rocks/index.ts` (`createRocks()`).
+Demo: `?demo=rocks` (nền hồ tạm) và `?demo=scene` (`&phase=day` / `&phase=night`). Test: `tests/rocks.test.ts`.
+
+`createRocks()` trả ba vật thể cùng layer `ROCK` (12), đăng ký theo thứ tự **sỏi → đá → sậy**. Sỏi vẽ dưới; từng viên đá, bóng gốc lau và từng lá lau được sắp chung với cỏ/hoa/cầu theo tọa độ chân tăng dần. Cả ba `interactive: false` (không nhấn chọn, không nhãn), nhưng sậy vẫn phản ứng theo con trỏ (§Ngả theo con trỏ).
+
+**Đồng bộ với hồ và cầu sau merge `origin/main`:** `LAKE` cập nhật khớp `src/scene/background/lake.ts` — tâm `(1040, 586)`, bán trục `rx 175`, `ry 50`; bỏ các tảng đá lớn (44–80 px) và bốn tảng tiền cảnh tách rời khỏi hồ; thay bằng **5 viên đá nhỏ bo tròn mượt** đồng phong cách với `SHORE_ROCKS` (`lake.ts`) và đá neo cầu (`bridge.ts`), dời hai bụi lau sậy và 16 viên sỏi về đúng mép hồ hiện tại, tránh trùng đá có sẵn, lối đi (#16), hoa (#17) và lá tiền cảnh (#18).
+
+### Đá ven hồ (5 viên nhỏ)
+
+| Bộ phận | Hình học | Thuật toán |
+|---|---|---|
+| Thân đá | Đa giác `ROCK_VERTICES` = 18 đỉnh bo tròn mượt trên elip nửa rộng `size` × nửa cao `size·ROCK_ASPECT` (0,6), `ROCK_WOBBLE` = 0, không kẹp đáy phẳng | Scanline polygon fill qua `mask()` + `shape()` |
+| Ba tông + viền | Dùng trực tiếp `stone`, `stoneDark`, `mushroomSpot` và viền `ink` 1,5 px từ palette — đồng bộ với `SHORE_ROCKS` và đá neo cầu | `shape()` với `shade`/`highlight`/`outline` (#4, #8) |
+| Vệt phản chiếu (2 viên bờ sau) | Lật thân qua **đường đáy** (`lakeEdgeY(x)`), ép dọc `REFLECT_SQUASH` = 0,45 và thu hẹp ngang `REFLECT_WIDTH` = 0,8; tô hai lớp (`REFLECT_ALPHA` = 0,18 + nửa trên `REFLECT_NEAR_ALPHA` = 0,16) | Cắt đa giác (`clipHorizontal`) + polygon fill |
+| Bóng chân | Elip `shadow` mảnh dưới đáy viên bờ sau; viên bờ trước dùng bóng đổ elip lệch nhẹ như `SHORE_ROCKS` | Midpoint ellipse + alpha blending |
+| Cỡ & vị trí | Nửa bề ngang 9–14 px: 2 viên bờ sau dưới vòm cầu `x = 1014, 1036` (`shore: true`), 3 viên bờ trước `(944, 631)`, `(1158, 625)`, `(1176, 619)` (`shore: false`) | RNG seed 2001–2005, sinh một lần trong constructor |
+
+**Vì sao phản chiếu phải tối.** `stoneTones().reflection` pha `lerp(desaturate(stoneDark, 0,5), ink, 0,5)` — tối hơn `waterShallow` và `ground`, nên đọc là bóng/phản chiếu dưới mép nước chứ không phải tảng đá nổi.
+
+**Đá ngồi đúng bờ hồ.** Hai viên bờ sau lấy tung độ từ `lakeEdgeY(x)` của hồ `(1040, 586; rx 175, ry 50)` nên nằm gọn dưới vòm cầu (`y 505..555`); ba viên bờ trước nằm trên mép cỏ ven hồ, cách xa `SHORE_ROCKS` `(882, 620)` / `(899, 626)`, đá neo cầu `(862..877, 566..569)` / `(1203..1218, 566..569)`, lối đi (#16), hoa (#17) và lá tiền cảnh (#18).
+
+**Vì sao cắt đa giác mà không dùng phép toán vùng.** `WorldMask.intersect`/`subtract` quét **cả** framebuffer (~2,0 ms mỗi phép ở 1920×1080), còn `mask().polygon()` chỉ ~0,16 ms; cắt đa giác bằng `clipHorizontal` giữ chi phí hình học gần bằng 0.
+
+### Sỏi (16 viên)
+
+- 16 viên chia cho 5 cụm dọc **cung trên** của elip hồ `(1040, 586; rx 175, ry 50)`: hệ số bán kính elip 0,78–1,04 nên nằm gọn trong nước nông hoặc ngay trên viền bờ, kích thước `rx` 2,2–4,6 px.
+- Bỏ vị trí chồng lên `BOULDERS`, `SHORE_ROCKS` và đá neo cầu và thử lại trong cùng ô nên luôn đủ 16 viên không theo lưới.
+- Vẽ bằng **midpoint ellipse** đặc, pha từ `stoneDark` đến `stone` với alpha 0,42–0,72.
+
+### Lau sậy (2 bụi lá, 19 lá)
+
+- Hai bụi bám sát bờ trái `(866, 594)` (10 lá) và bờ phải `(1194, 604)` (9 lá) của hồ `(1040, 586; rx 175, ry 50)`, tránh `SHORE_ROCKS`, đá neo cầu và lá tiền cảnh.
+- **Lá:** đa giác thon nhọn dọc Bézier bậc 2, 5 mẫu, **dùng chung `bladePolygon` của `grass.ts`** (lớp cỏ #17): chân lá rộng 5–7,5 px, thon dần tới **một điểm** ở ngọn, tô `lerp(stem, leaf)` → `lerp(leaf, canopyLight)` và viền `ink` (Bresenham).
+- **Quạt:** lá thứ `i` có hệ số `s ∈ [−1, 1]`; lá ngoài cùng nghiêng `|bend|` 12–19 px và ngắn hơn 30% (`height · (1 − 0,3|s|)`), cao 40–68 px cho cân đối với hồ nhỏ và trụ cầu 40 px.
+- **Lay:** mỗi lá một `Node` đặt tại gốc lá, góc `θ = biên độ·sin(1,15·t + pha)`, biên độ 0,02–0,055 rad, pha riêng. Gốc lá đứng yên, chỉ ngọn đung đưa.
+- Bóng gốc: một elip `shadow` (`rx = 13, ry = 3,5`) cho mỗi bụi.
+
+### Ngả theo con trỏ (SPEC #1, cập nhật 25/11: `env.pointer`)
+
+Vật không `interactive` phản ứng theo `env.pointer` và phản ứng phải **tắt dần, trở về trạng thái cũ**. Mỗi lá là một **lò xo–cản bậc hai**:
+
+```
+θ* = biên độ·sin(ωt + φ) + k_hướng·0,5·(1 − d/R)²
+ω' = k·(θ* − θ) − c·ω            k = 42, c = 4,2  ⇒  ζ = c/(2√k) ≈ 0,32
+```
+
+- `d` là khoảng cách con trỏ tới gốc lá, `R = 170` px (bán kính ảnh hưởng); `k_hướng = clamp(atan2(Δx, max(1, −Δy)), −1, 1)` là hướng từ gốc lá tới con trỏ, nên bụi sậy **ngả về phía chuột**, gần gốc thì ngả nhiều hơn (`(1 − d/R)²`).
+- Tích phân 2 bước nhỏ mỗi khung, `dt` kẹp vào `[0; 1/30]` nên ổn định với mọi khung hình.
+- Vì `c < 2√k` (thiếu cản), lá vượt qua vị trí cân bằng rồi **dao động tắt dần**; con trỏ ra khỏi bán kính thì `θ*` trở lại đúng lay theo gió.
+- Chi phí: 19 lá × 2 bước lặp = 38 phép nhân–cộng mỗi khung, không cấp phát.
+
+### Kiểm thử (`tests/rocks.test.ts`)
+
+- **Hình học:** 5 viên đá nhỏ (2 bờ sau `1014, 1036`, 3 bờ trước `(944, 631)`, `(1158, 625)`, `(1176, 619)`), cỡ 8–18 px; mỗi viên 18 đỉnh bo tròn mượt trên elip `size × size·0,6`, không góc cạnh, không kẹp đáy phẳng.
+- **Mép nước & cắt đa giác:** 2 viên bờ sau có `baseY = lakeEdgeY(x)` đúng 1e-9; `clipHorizontal` giữ đúng nửa trên/nửa dưới.
+- **Tông đá:** `stoneTones` dùng trực tiếp `stone`/`stoneDark`/`mushroomSpot`/`ink` từ palette (ngày và đêm khác nhau); `reflection` tối hơn `fill`, `waterShallow` và `ground`.
+- **Sỏi & sậy:** 16 viên sỏi nằm trong dải bán kính 0,7–1,1 của elip hồ `(1040, 586; rx 175, ry 50)`, không đè đá lớn; 2 bụi sậy (9–10 lá/bụi, cao 40–70 px) bám sát bờ hồ, lay theo gió và ngả tắt dần theo con trỏ.
+- **Ràng buộc bố cục & pixel thật:** không chồng lên quỹ đạo bơi trong hồ `(1040, 586; rx 130, ry 30)`, không trùng `SHORE_ROCKS` hay đá neo cầu, không lấn lối đi (#16) và `RESERVED_RIGHT_X` (#17), layer `ROCK` (12) < `BRIDGE` (13).
+
+---
+
+## #21 — Cá bơi trong hồ
+
+**Người thực hiện:** Trần Viết Thụ
+**Issue:** #21
+**Nhánh:** `feat/fish`
+**Mã nguồn:** `src/scene/lakeside/fish.ts`
+**Kiểm thử:** `tests/fish.test.ts`
+
+### Hình học
+
+Năm con cá kích thước 26…46 px, hai tông `palette.fish` và `palette.fishDark`. Mỗi con gồm:
+
+- thân là ellipse, lấy mẫu thành đa giác 24 đỉnh rồi biến đổi theo `Node` (nhờ vậy xoay được theo hướng bơi);
+- đuôi là đa giác 4 đỉnh hình quạt sau thân;
+- vây trên và vây dưới là tam giác nhỏ;
+- mắt là midpoint circle màu `ink`, thêm chấm sáng `mushroomSpot` lệch lên trên-phải;
+- một nét gill mảnh màu `inkSoft`.
+
+Thân, đuôi và hai vây được hợp vào **một** `Mask` rồi tô 3 tông (`fish`/`fishDark`/màu pha `mushroomSpot`) và viền `ink` một lần. Nhờ đó không lộ mép giữa các hình con.
+
+### Quỹ đạo ellipse tham số
+
+Quỹ đạo tâm `(1040, 586)`, bán kính ngoài `rx = 173`, `ry = 49,5`. Bán kính co giãn theo `r(t) ∈ [0,2; 1]`, nên cá lượn từ vùng giữa ra gần bờ thay vì chỉ chạy vòng quanh viền. Dải di chuyển chiếm trên **90% diện tích hồ** sau khi tính hệ số bán kính riêng của mỗi con. Khi tới gần bờ, sprite thu nhỏ theo khoảng hở tới mép nước để không bị cắt; mask elip hồ là lớp bảo vệ cuối.
+
+```
+θ(t) = φ + ω · dir · t
+r(t) = 0.2 + 0.8 · (0.5 + 0.5 · sin(0.37t + 0.9φ))
+x(t) = 1040 + 173 · sx · r(t) · cos θ(t)
+y(t) = 586 + 49.5 · sy · r(t) · sin θ(t) + A · (1 − r(t)) · sin(1.35t + 2φ)
+```
+
+Vị trí và vector tiếp tuyến được tính giải tích:
+
+```
+dx/dt = 173 · sx · (r′ cos θ − r · ω · dir · sin θ)
+dy/dt = 49.5 · sy · (r′ sin θ + r · ω · dir · cos θ) + đạo hàm phần bob
+```
+
+Cá hướng theo tiếp tuyến nhưng **không bị lật ngược**: nếu `dx/dt < 0` thì `rotation = atan2(−dy, −dx)` và `scaleX = −1`; ngược lại giữ `rotation = atan2(dy, dx)`, `scaleX = 1`. Cách này tương đương xoay đủ hướng nhưng luôn giữ bụng cá ở dưới.
+
+Tâm mỗi cá luôn ở trong ellipse hồ `((x−1040)/175)² + ((y−586)/50)² ≤ 1`; thân, đuôi và vây được cắt theo mask mặt hồ để không tràn lên bờ.
+
+### Bong bóng
+
+Mỗi con có 2 bong bóng. Chu kỳ `u ∈ [0,1)`:
+
+```
+u = frac(t · bubbleSpeed + bubblePhase + index · 0.43)
+y = y_cá − 2 − u · (20 + 0.45 · size)
+r = 1 + 1.5u
+alpha = 0.62 · (1 − u)
+```
+
+Bong bóng nổi lên, mờ dần rồi tự trở lại đáy chu kỳ; không cần kiểm tra va chạm.
+
+Cá ở layer `FISH = 10`: sau mặt hồ (`LAKE = 9`), trước đá và cầu nên vẫn nhìn thấy dưới nước nhưng bị cầu che đúng lớp.
+
+---
+
+## #22 — Bướm: cánh ellipse, gập cánh và quỹ đạo Bézier
+
+**Người thực hiện:** Trần Viết Thụ<br>
+**Issue:** #22<br>
+**Nhánh:** `feat/butterflies`<br>
+**Mã nguồn:** `src/scene/effects/butterflies.ts`<br>
+**Kiểm thử:** `tests/butterflies.test.ts`
+
+> **Bézier là kiến thức mở rộng**, không thuộc 7 chương bắt buộc. Cảnh vẫn có thể vẽ quỹ đạo bằng các đoạn thẳng; Bézier được dùng để minh hoạ đường cong bậc 3, de Casteljau và tiếp tuyến.
+
+### Quỹ đạo khép kín
+
+Bốn điểm neo quanh cụm hoa trái và mép dưới tán cây:
+
+```
+(150, 552) → (242, 582) → (292, 450) → (196, 322) → quay lại
+```
+
+Từ 4 điểm neo, mỗi đoạn được chuyển thành một Bézier bậc 3 theo công thức Catmull–Rom:
+
+```
+C1 = Pi + (Pi+1 − Pi−1) / 6
+C2 = Pi+1 − (Pi+2 − Pi) / 6
+```
+
+Nhờ vậy điểm cuối đoạn trước trùng điểm đầu đoạn sau và đạo hàm hai bên bằng nhau, quỹ đạo **C¹ liên tục** — bướm không bị giật khi qua mối nối.
+
+Điểm trên Bézier được tính bằng **de Casteljau** (nội suy lặp, không dùng `ctx.bezierCurveTo`):
+
+```
+B(t) = (1−t)³P0 + 3(1−t)²tP1 + 3(1−t)t²P2 + t³P3
+```
+
+Tiếp tuyến lấy đạo hàm giải tích:
+
+```
+B'(t) = 3(1−t)²(P1−P0) + 6(1−t)t(P2−P1) + 3t²(P3−P2)
+```
+
+Mỗi con có pha, tốc độ, tỉ lệ quỹ đạo và độ lệch riêng; tham số vòng `u = frac(phase + speed·t)`. Con trỏ hướng theo `atan2(B'y, B'x)` cộng `π/2` vì thân bướm cục bộ hướng lên `−y`.
+
+### Gập cánh bằng Node
+
+Mỗi con là một `Node` gốc; 4 cánh là 4 `Node` con đặt tại gốc cánh. Hình cánh chỉ được sinh **một lần** (ellipse 24 đỉnh), sau đó mỗi khung chỉ đổi `scaleX`:
+
+```
+flap(t) = 0.25 + 0.75 · |sin(10t + phase)|
+```
+
+Mười con bướm có pha, tốc độ, kích thước và màu riêng. Màu cánh lấy từ `butterflyA/B/C` cùng các màu hoa trong palette; cánh tô 3 tông và viền `ink`. Cánh trái và phải dùng cùng `flap` nên đối xứng; cánh sau vẽ trước, cánh trước vẽ sau, thân và đầu phủ lên gốc cánh. Các đốm `mushroomSpot` được cắt theo mask của cánh và phát quầng sáng nhấp nháy ban đêm giống đốm nấm.
+
+Bướm ở layer `BUTTERFLY = 40`, nằm trên hoa/cỏ nhưng dưới đom đóm và chim.

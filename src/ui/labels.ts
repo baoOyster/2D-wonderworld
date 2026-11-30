@@ -13,4 +13,4 @@ export function formatZoom(zoom: number): string {
 }
 
 /** Gợi ý phím tắt hiển thị cạnh toolbar. */
-export const SHORTCUT_HINTS = 'N ngày/đêm · + − zoom · 0 đặt lại · Esc đóng';
+export const SHORTCUT_HINTS = 'N ngày/đêm · +/− zoom · 0 về khung · Esc đóng · click chọn · nháy đúp xem mô tả';

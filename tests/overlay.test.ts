@@ -4,7 +4,6 @@ import { RENDER_SCALE } from '../src/core/config.ts';
 import type { Renderer } from '../src/core/renderer-types.ts';
 import { vec2, type Vec2 } from '../src/core/vec2.ts';
 import {
-  HOVER_WIDTH_SCREEN,
   LABEL_PIXEL_SCALE,
   SELECTION_WIDTH_SCREEN,
   clampLabelPosition,
@@ -154,11 +153,10 @@ describe('World overlay', () => {
     expect(polylines[0].points[0].x).toBeLessThan(100);
     expect(polylines[0].points[0].y).toBeLessThan(100);
 
-    expect(texts.some((call) => call.text === 'Thế giới cổ tích' && call.align === 'center')).toBe(true);
-    expect(texts.some((call) => call.text.startsWith('Bấm vào vật'))).toBe(true);
+    expect(texts.map((call) => call.text)).toContain('Đèn lồng');
   });
 
-  it('hover ở camera zoom 2 vẫn khớp vị trí; nhãn gần con trỏ', () => {
+  it('hover chỉ dùng cho phản ứng chuột, không vẽ viền hoặc nhãn', () => {
     const camera = new Camera();
     camera.zoom = 2;
     camera.panX = -100;
@@ -171,15 +169,8 @@ describe('World overlay', () => {
     expect(world.hoverFromScreen(pointer)?.id).toBe('den');
 
     const { polylines, texts } = drawWorld(world);
-    expect(polylines).toHaveLength(1);
-    expect(polylines[0].width).toBeCloseTo(HOVER_WIDTH_SCREEN / RENDER_SCALE, 9);
-    expect(polylines[0].points[0].x).toBeCloseTo(100, 9);
-    expect(polylines[0].points[0].y).toBeCloseTo(150, 9);
-
-    const label = texts.find((call) => call.text === 'Đèn lồng');
-    expect(label).toBeDefined();
-    expect(label!.x).toBeCloseTo((pointer.x + 12) / RENDER_SCALE, 9);
-    expect(label!.y).toBeCloseTo((pointer.y + 12) / RENDER_SCALE, 9);
+    expect(polylines).toHaveLength(0);
+    expect(texts).toHaveLength(0);
   });
 
   it('hover object đang chọn không thêm viền hover (không nhấp nháy)', () => {
@@ -190,8 +181,9 @@ describe('World overlay', () => {
     world.select(obj);
     world.hoverFromScreen(vec2(225, 225));
 
-    const { polylines } = drawWorld(world);
+    const { polylines, texts } = drawWorld(world);
     expect(polylines).toHaveLength(1);
+    expect(texts.map((call) => call.text)).toContain('Đèn lồng');
   });
 
   it('nhãn được kẹp khi con trỏ sát mép phải/dưới', () => {
@@ -199,7 +191,7 @@ describe('World overlay', () => {
     const obj = object('den', 'Đèn lồng', [square(1200, 650, 1270, 710)]);
     const world = new World(camera, [obj], new DayNightCycle());
     world.update(0, 0.5);
-    world.hoverFromScreen(vec2(1900, 1060));
+    world.select(obj);
 
     const { texts } = drawWorld(world);
     const label = texts.find((call) => call.text === 'Đèn lồng');
