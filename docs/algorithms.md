@@ -2082,3 +2082,58 @@ alpha = 0.62 · (1 − u)
 Bong bóng nổi lên, mờ dần rồi tự trở lại đáy chu kỳ; không cần kiểm tra va chạm.
 
 Cá ở layer `FISH = 10`: sau mặt hồ (`LAKE = 9`), trước đá và cầu nên vẫn nhìn thấy dưới nước nhưng bị cầu che đúng lớp.
+
+---
+
+## #22 — Bướm: cánh ellipse, gập cánh và quỹ đạo Bézier
+
+**Người thực hiện:** Trần Viết Thụ  
+**Issue:** #22  
+**Nhánh:** `feat/butterflies`  
+**Mã nguồn:** `src/scene/effects/butterflies.ts`  
+**Kiểm thử:** `tests/butterflies.test.ts`
+
+> **Bézier là kiến thức mở rộng**, không thuộc 7 chương bắt buộc. Cảnh vẫn có thể vẽ quỹ đạo bằng các đoạn thẳng; Bézier được dùng để minh hoạ đường cong bậc 3, de Casteljau và tiếp tuyến.
+
+### Quỹ đạo khép kín
+
+Bốn điểm neo quanh cụm hoa trái và mép dưới tán cây:
+
+```
+(150, 552) → (242, 582) → (292, 450) → (196, 322) → quay lại
+```
+
+Từ 4 điểm neo, mỗi đoạn được chuyển thành một Bézier bậc 3 theo công thức Catmull–Rom:
+
+```
+C1 = Pi + (Pi+1 − Pi−1) / 6
+C2 = Pi+1 − (Pi+2 − Pi) / 6
+```
+
+Nhờ vậy điểm cuối đoạn trước trùng điểm đầu đoạn sau và đạo hàm hai bên bằng nhau, quỹ đạo **C¹ liên tục** — bướm không bị giật khi qua mối nối.
+
+Điểm trên Bézier được tính bằng **de Casteljau** (nội suy lặp, không dùng `ctx.bezierCurveTo`):
+
+```
+B(t) = (1−t)³P0 + 3(1−t)²tP1 + 3(1−t)t²P2 + t³P3
+```
+
+Tiếp tuyến lấy đạo hàm giải tích:
+
+```
+B'(t) = 3(1−t)²(P1−P0) + 6(1−t)t(P2−P1) + 3t²(P3−P2)
+```
+
+Mỗi con có pha, tốc độ, tỉ lệ quỹ đạo và độ lệch riêng; tham số vòng `u = frac(phase + speed·t)`. Con trỏ hướng theo `atan2(B'y, B'x)` cộng `π/2` vì thân bướm cục bộ hướng lên `−y`.
+
+### Gập cánh bằng Node
+
+Mỗi con là một `Node` gốc; 4 cánh là 4 `Node` con đặt tại gốc cánh. Hình cánh chỉ được sinh **một lần** (ellipse 24 đỉnh), sau đó mỗi khung chỉ đổi `scaleX`:
+
+```
+flap(t) = 0.25 + 0.75 · |sin(10t + phase)|
+```
+
+Mười con bướm có pha, tốc độ, kích thước và màu riêng. Màu cánh lấy từ `butterflyA/B/C` cùng các màu hoa trong palette; cánh tô 3 tông và viền `ink`. Cánh trái và phải dùng cùng `flap` nên đối xứng; cánh sau vẽ trước, cánh trước vẽ sau, thân và đầu phủ lên gốc cánh. Các đốm `mushroomSpot` được cắt theo mask của cánh và phát quầng sáng nhấp nháy ban đêm giống đốm nấm.
+
+Bướm ở layer `BUTTERFLY = 40`, nằm trên hoa/cỏ nhưng dưới đom đóm và chim.
