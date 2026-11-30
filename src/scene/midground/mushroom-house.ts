@@ -241,6 +241,13 @@ export class MushroomHouse implements SceneObject {
     return this.doorOpen;
   }
 
+  /** Khoá cache raster 8 fps: đèn, khói và độ mở cửa đều nằm trong khoá. */
+  rasterKey(env: Env): number {
+    const frame = Math.floor(env.time * 8);
+    const door = Math.round(this.doorOpen * 40);
+    return (frame * 64 + door) * 16 + Math.round(env.dayPhase * 15);
+  }
+
   /** Điểm local của một node → world. */
   private at(node: Node, p: Vec2 = vec2(0, 0)): Vec2 {
     return mat3Apply(node.worldMatrix(), p);

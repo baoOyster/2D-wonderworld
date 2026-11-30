@@ -7,8 +7,8 @@ export type Demo = (fb: Framebuffer, t: number) => void;
  * Tự nạp mọi file `src/demo/*.ts` (trừ `index.ts`).
  *
  * Ai viết demo chỉ cần thêm file export default `(fb, t) => void`, không sửa
- * file này. Chọn demo bằng `?demo=<tên-file>`; không có tham số thì dùng
- * `gradient` làm cảnh tạm tới khi scene chung (#34/#9) hoàn tất.
+ * file này. Chọn demo bằng `?demo=<tên-file>`; không có tham số thì `main.ts`
+ * chạy toàn cảnh thật, không qua bảng demo này.
  */
 const modules = import.meta.glob<{ default?: Demo }>(['./*.ts', '!./index.ts'], {
   eager: true,

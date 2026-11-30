@@ -18,7 +18,8 @@ import {
   topCenterAnchor,
   worldToOverlay,
 } from './overlay.ts';
-import { drawSceneObjects } from './ground-sort.ts';
+import { drawSceneObjects, type DrawHooks } from './ground-sort.ts';
+import { SceneRasterCache, type RasterCacheOptions } from './raster-cache.ts';
 import type { Theme } from './theme.ts';
 import type { Env, SceneObject, UiActions, WorldCallbacks } from './types.ts';
 
@@ -35,6 +36,9 @@ export class World implements Scene, UiActions {
   private readonly theme: Theme;
   private readonly callbacks: WorldCallbacks;
   private readonly objects: readonly SceneObject[];
+  private readonly drawObjects: readonly SceneObject[];
+  private readonly drawHooks: DrawHooks | undefined;
+  private readonly rasterCache: SceneRasterCache | null;
   private currentEnv: Env;
   private selected: SceneObject | null = null;
   private described: SceneObject | null = null;
@@ -42,19 +46,69 @@ export class World implements Scene, UiActions {
   private pointer: Vec2 | null = null;
   private lastClick: { object: SceneObject | null; point: Vec2; time: number } | null = null;
   private doubleClickCandidate: SceneObject | null = null;
+  private lastCameraZoom = Number.NaN;
+  private lastCameraPanX = Number.NaN;
+  private lastCameraPanY = Number.NaN;
 
   constructor(
     camera: Camera,
     objects: readonly SceneObject[],
     theme: Theme,
     callbacks: WorldCallbacks = {},
+    cache: RasterCacheOptions | null = null,
   ) {
     this.camera = camera;
     this.theme = theme;
     this.callbacks = callbacks;
     // Sort ổn định: cùng layer giữ nguyên thứ tự đăng ký.
     this.objects = [...objects].sort((a, b) => a.layer - b.layer);
+    this.rasterCache = cache ? new SceneRasterCache(cache) : null;
+    this.drawObjects = this.buildDrawObjects();
+    this.drawHooks = this.rasterCache
+      ? {
+        drawGround: (items, _renderer, env) => {
+          this.rasterCache!.drawGround(items, env);
+          return true;
+        },
+      }
+      : undefined;
     this.currentEnv = this.makeEnv(0, 1 / 60);
+  }
+
+  /**
+   * Thay danh sách vẽ bằng lớp cache: run tĩnh gộp một lần, vật có `rasterKey`
+   * bọc thành một lớp riêng. Danh sách gốc vẫn dùng cho pick/overlay.
+   */
+  private buildDrawObjects(): readonly SceneObject[] {
+    const cache = this.rasterCache;
+    if (!cache) return this.objects;
+
+    const drawObjects: SceneObject[] = [];
+    let run: SceneObject[] = [];
+    const flushRun = (): void => {
+      if (run.length === 0) return;
+      drawObjects.push(cache.staticRun(run));
+      run = [];
+    };
+
+    for (const object of this.objects) {
+      if (object.cacheStatic) {
+        run.push(object);
+        continue;
+      }
+      flushRun();
+      // Vật có groundDrawables phải giữ nguyên thứ tự hoạ sĩ theo y.
+      drawObjects.push(
+        object.rasterKey && !object.groundDrawables ? cache.object(object) : object,
+      );
+    }
+    flushRun();
+    return drawObjects;
+  }
+
+  /** Số lớp raster đang cache (debug/đo hiệu năng). */
+  get cacheLayers(): number {
+    return this.rasterCache?.size ?? 0;
   }
 
   /** Ảnh chụp môi trường của khung gần nhất (dùng cho demo/UI đọc palette). */
@@ -74,7 +128,22 @@ export class World implements Scene, UiActions {
   }
 
   draw(renderer: Renderer): void {
-    drawSceneObjects(this.objects, renderer, this.currentEnv);
+    const camera = this.currentEnv.camera;
+    // Camera đổi: cache nào cũng phải vẽ lại, cộng thêm chi phí composite.
+    // Vẽ thẳng danh sách gốc trong lúc kéo/zoom; đứng yên một khung là cache
+    // tự dựng lại rồi tái sử dụng.
+    const cameraMoved =
+      this.lastCameraZoom !== camera.zoom ||
+      this.lastCameraPanX !== camera.panX ||
+      this.lastCameraPanY !== camera.panY;
+    if (cameraMoved) {
+      this.lastCameraZoom = camera.zoom;
+      this.lastCameraPanX = camera.panX;
+      this.lastCameraPanY = camera.panY;
+      drawSceneObjects(this.objects, renderer, this.currentEnv);
+      return;
+    }
+    drawSceneObjects(this.drawObjects, renderer, this.currentEnv, this.drawHooks);
   }
 
   /**

@@ -55,6 +55,7 @@ export class Fence implements SceneObject {
   ];
   readonly layer = Layer.FENCE;
   readonly interactive = false;
+  readonly cacheStatic = true;
 
   /** Node gốc của từng đoạn và các trụ con. */
   readonly segments: readonly { root: Node; posts: readonly Node[]; seg: FenceSegment }[];

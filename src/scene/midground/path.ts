@@ -155,6 +155,7 @@ export class GardenPath implements SceneObject {
   ];
   readonly layer = Layer.PATH;
   readonly interactive = false;
+  readonly cacheStatic = true;
 
   private readonly polygon = pathPolygon();
   private readonly stones = pathStones();

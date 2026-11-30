@@ -14,6 +14,7 @@ chung. Mỗi issue cập nhật phần tương ứng ngay trong PR của mình.
 - [#34 — Renderer hoàn chỉnh](#34--renderer-hoàn-chỉnh)
 - [#9 — Input, hit-test & World](#9--input-hit-test--world)
 - [#5 — Palette ngày/đêm](#5--palette-ngàyđêm)
+- [#26 — Tích hợp toàn cảnh và cache raster](#26--tích-hợp-toàn-cảnh-và-cache-raster)
 
 ---
 
@@ -73,8 +74,8 @@ Chi phí bộ nhớ (một framebuffer):
 | `1.5` (mặc định) | 1920×1080 | 8.294.400 | 7,91 |
 | `2` | 2560×1440 | 14.745.600 | 14,06 |
 
-`clear()` là một lượt quét toàn bộ 8,3 triệu byte ở Full HD. Các lớp tĩnh sẽ
-được cache ở #8/#26 để không phải tô lại mỗi frame.
+`clear()` là một lượt quét toàn bộ 8,3 triệu byte ở Full HD. Các lớp tĩnh đã
+được cache ở #26 để không phải tô lại mỗi frame.
 
 Mọi thao tác pixel đều kiểm tra biên và bỏ qua pixel ngoài framebuffer, không
 throw. `getPixel()` ngoài biên trả `0` (trong suốt).
@@ -761,7 +762,7 @@ test kiểm tra nó trùng với nghịch đảo ma trận và round-trip qua `w
   overlay)` từ ngoài, nhờ vậy test có thể dùng renderer giả.
 
 Chi phí mỗi frame chủ yếu là `putImageData` (1920×1080) và các lượt tô toàn
-màn hình; clear + vẽ cảnh trùng nhau sẽ được tối ưu bằng cache lớp tĩnh ở #26.
+màn hình; #26 đã cache lớp tĩnh và bỏ clear trùng với lớp trời.
 
 ---
 
@@ -834,7 +835,7 @@ biến đổi đúng mà không cần API Canvas.
 
 Phần cảnh tĩnh (lưới, núi, đất, lối đi, mây, cây, nhà nấm, hoa, nhãn) vẽ **một
 lần** vào một framebuffer riêng rồi mỗi frame chép sang; chỉ tia nắng quay theo
-`t` được vẽ lại — đúng cách #26 sẽ cache lớp nền. Nhờ vậy frame ổn định ở
+`t` được vẽ lại — cùng cơ chế cache lớp tĩnh của #26. Nhờ vậy frame ổn định ở
 1920×1080 (đo trên Chrome headless / Apple M4: 0,65 ms cho phần vẽ lại, 79–90
 FPS; chép lớp tĩnh 8 MB chỉ tốn ~0,6 ms vì là một lệnh `data.set`). Vẽ lại toàn
 bộ cảnh mỗi frame tốn ~21 ms nên không đạt 60 FPS — con số này là lý do #26 bắt
@@ -956,7 +957,7 @@ Vẽ theo ảnh mẫu `B11_day_leo.jpg`: một dây mềm màu lá quấn xoắn
 
 ### Hiệu năng
 
-Renderer thật (#34) cấp mask full-frame cho mỗi khối, nên số mask quyết định tốc độ. Cây gộp còn 27 mask mỗi khung (vân xoắn, rêu, chùm lá sáng, lá dây leo mỗi loại một mask; trước là 64). Góc lay được làm tròn theo bước `0,0005 rad` để nhiều khung liên tiếp có hình y hệt nhau. Cả cảnh giữa (cây, nhà, rào, lối đi, hoa cỏ) vẽ khoảng 95–120 ms một khung ở 1920×1080 khi chạy Node; cần cache raster theo hình dạng khối trong renderer (đề xuất cho #26) mới đạt 60 fps.
+Renderer thật (#34) cấp mask full-frame cho mỗi khối, nên số mask quyết định tốc độ. Cây gộp còn 27 mask mỗi khung (vân xoắn, rêu, chùm lá sáng, lá dây leo mỗi loại một mask; trước là 64). Góc lay được làm tròn theo bước `0,0005 rad` để nhiều khung liên tiếp có hình y hệt nhau. Cả cảnh giữa (cây, nhà, rào, lối đi, hoa cỏ) vẽ khoảng 95–120 ms một khung ở 1920×1080 khi chạy Node. Ở #26, cây/nhà được cache raster theo khoá animate (6/8 Hz) và nhóm ground (hoa, cỏ, nấm, thỏ, đá, cầu) cache 15 Hz, nhờ vậy cả cảnh đạt 45–60 fps trong Chrome.
 
 ## #15 — Nhà nấm
 
@@ -1550,7 +1551,7 @@ Hai chim dùng midpoint ellipse cho thân, polygon cho cánh và mỏ. Cánh là
 **Nhánh:** `feat/fireflies`
 **Mã nguồn:** `src/scene/effects/fireflies.ts`, `src/scene/effects/index.ts`
 **Kiểm thử:** `tests/fireflies.test.ts`
-**Demo:** `?demo=scene&phase=night`
+**Demo:** `/?phase=night`
 
 ### 1. Mục tiêu
 
@@ -1571,7 +1572,7 @@ Bầy đom đóm được xây dựng thành một `SceneObject` độc lập, s
 
 ### 2. Dữ liệu và phân bố đom đóm
 
-Bầy được khởi tạo gồm **100 con đom đóm**, với vị trí đích, độ trễ bay ra, bán kính lõi và pha chuyển động riêng biệt.
+Bầy được khởi tạo gồm **72 con đom đóm**, với vị trí đích, độ trễ bay ra, bán kính lõi và pha chuyển động riêng biệt.
 
 Thông tin mỗi con được biểu diễn bằng `FireflyData`:
 
@@ -1921,8 +1922,8 @@ Sử dụng Vitest với file:
 
 **Kiểm thử dữ liệu và hình học:**
 
-- Khởi tạo đúng 100 đom đóm: 40 quanh tán, 35 trên luống hoa, 25 rải khắp thế giới.
-- Cả 100 con đều xuất phát ở miệng hốc, bay tới vùng đích theo độ trễ riêng rồi lượn trong vùng đó.
+- Khởi tạo đúng 72 đom đóm: 30 quanh tán, 25 trên luống hoa, 17 rải khắp thế giới.
+- Cả 72 con đều xuất phát ở miệng hốc, bay tới vùng đích theo độ trễ riêng rồi lượn trong vùng đó.
 - Các Node con được tạo đầy đủ.
 - Tọa độ luôn là giá trị hữu hạn.
 - Vị trí thay đổi theo thời gian.
@@ -1964,7 +1965,7 @@ npm run build
 
 **Chế độ ban ngày:**
 
-`http://localhost:5173/?demo=scene&phase=day`
+`http://localhost:5173/?phase=day`
 
 Kết quả mong đợi:
 
@@ -1974,7 +1975,7 @@ Kết quả mong đợi:
 
 **Chế độ ban đêm:**
 
-`http://localhost:5173/?demo=scene&phase=night`
+`http://localhost:5173/?phase=night`
 
 Kết quả đã quan sát:
 
@@ -2010,7 +2011,7 @@ Giải pháp sử dụng các phép toán đồ họa 2D đã triển khai sẵn
 ## #20 — Đá ven hồ, sỏi & lau sậy
 
 File: `src/scene/rocks/rocks.ts` (đá, sỏi), `src/scene/rocks/reeds.ts` (lau sậy), `src/scene/rocks/index.ts` (`createRocks()`).
-Demo: `?demo=rocks` (nền hồ tạm) và `?demo=scene` (`&phase=day` / `&phase=night`). Test: `tests/rocks.test.ts`.
+Demo: `?demo=rocks` (nền hồ tạm) và `/` (`?phase=day` / `?phase=night`). Test: `tests/rocks.test.ts`.
 
 `createRocks()` trả ba vật thể cùng layer `ROCK` (12), đăng ký theo thứ tự **sỏi → đá → sậy**. Sỏi vẽ dưới; từng viên đá, bóng gốc lau và từng lá lau được sắp chung với cỏ/hoa/cầu theo tọa độ chân tăng dần. Cả ba `interactive: false` (không nhấn chọn, không nhãn), nhưng sậy vẫn phản ứng theo con trỏ (§Ngả theo con trỏ).
 
@@ -2181,3 +2182,119 @@ flap(t) = 0.25 + 0.75 · |sin(10t + phase)|
 Mười con bướm có pha, tốc độ, kích thước và màu riêng. Màu cánh lấy từ `butterflyA/B/C` cùng các màu hoa trong palette; cánh tô 3 tông và viền `ink`. Cánh trái và phải dùng cùng `flap` nên đối xứng; cánh sau vẽ trước, cánh trước vẽ sau, thân và đầu phủ lên gốc cánh. Các đốm `mushroomSpot` được cắt theo mask của cánh và phát quầng sáng nhấp nháy ban đêm giống đốm nấm.
 
 Bướm ở layer `BUTTERFLY = 40`, nằm trên hoa/cỏ nhưng dưới đom đóm và chim.
+
+---
+
+## #26 — Tích hợp toàn cảnh và cache raster
+
+**Issue:** #26<br>
+**Mã nguồn:** `src/main.ts`, `src/scene/index.ts`, `src/scene/world.ts`, `src/scene/raster-cache.ts`, `src/scene/ground-sort.ts`, `src/core/framebuffer.ts`<br>
+**Kiểm thử:** `tests/raster-cache.test.ts`, `tests/scene.test.ts`, `tests/world.test.ts`, `tests/framebuffer.test.ts`
+
+### 1. Kiến trúc một khung
+
+```
+main.ts
+  Engine (fixed 1/60, tối đa 5 update/frame)
+    world.begin(clearColor | null)     ← null khi scene.opaqueBackground
+    World.update(dt, time)
+      DayNightCycle.update → Env mới (palette, camera, pointer)
+      từng SceneObject.update
+    World.draw(renderer)
+      drawSceneObjects(objects, renderer, env, hooks)
+        cache tĩnh → cache vật animate chậm → nhóm ground → ...
+    World.drawOverlay(overlayRenderer)
+    Presenter.present(framebuffer)     ← đúng một putImageData
+```
+
+`main.ts` là nguồn duy nhất dựng cảnh: `createSceneObjects()` trong
+`src/scene/index.ts` tự gọi mọi `create…()` của các vùng và sắp theo `layer`.
+Không còn danh sách vật thể thứ hai trong demo.
+
+Thứ tự layer đã kiểm tra trên cảnh thật:
+
+`sky 0 → stars 1 → celestial 2 → cloud 3 → mountains 4 → forest 6 → ground 8 →
+lake 9 → fish 10 → rocks 12 → bridge 13 → bushes 19 → tree 20 → house 21 →
+fence 22 → path 23 → meadow 30 → mushrooms 32 → rabbit 33 → leaves 34 →
+butterflies 40 → fireflies 41 → birds 42`.
+
+Các vật `groundDrawables` (đá, cầu, sậy, hoa/cỏ, nấm, thỏ) được gom và sắp
+theo `y` tiếp đất trong `drawSceneObjects`; cache nhóm ground giữ nguyên thứ tự
+đó.
+
+### 2. Cache raster
+
+`SceneRasterCache` giữ các framebuffer phụ full-frame (RGBA 1920×1080, 7,91 MiB
+mỗi lớp). Bộ nhớ cấp một lần lúc `World` khởi tạo.
+
+| Lớp cache | Nội dung | Khoá / nhịp vẽ lại |
+|---|---|---|
+| tĩnh | `sky` | `cacheOpaque`: chép `data.set` toàn khung; palette/camera |
+| tĩnh | `mountains + forest + ground` | alpha composite theo hộp bao; palette/camera |
+| tĩnh | `fence + path` | palette/camera |
+| vật chậm | `cloud-layer` | `rasterKey` 10 Hz + palette |
+| vật chậm | `tree` | `rasterKey` 6 Hz, con trỏ lượng tử 8 px |
+| vật chậm | `house` | `rasterKey` 8 Hz + độ mở cửa |
+| nhóm ground | hoa/cỏ/nấm/thỏ/đá/cầu/sậy | hook `drawGround`, khoá 15 Hz + con trỏ |
+
+Cơ chế:
+
+- `cacheStatic` trên `SceneObject` gộp các vật **kề nhau** thành một lớp; cùng
+  layer thì giữ thứ tự đăng ký.
+- `cacheOpaque` cho phép `Framebuffer.copyFrom` (một `data.set`) thay vì trộn
+  từng pixel. Các lớp trong suốt chỉ trộn trong hộp bao alpha tìm được sau lần
+  vẽ lại, không quét toàn màn hình mỗi khung.
+- Cache dựng lại khi `palette` đổi, `camera.zoom/panX/panY` đổi, hoặc
+  `rasterKey(env)` đổi. Trong 1,4 giây chuyển ngày/đêm, palette được lượng tử
+  15 Hz để lớp tĩnh không tô lại 60 lần/giây; vật động vẫn vẽ bằng palette đúng.
+- Khi camera đang zoom/pan, `World` **vẽ thẳng** danh sách gốc thay vì dựng lại
+  toàn bộ cache mỗi khung; dừng một khung là cache tự dựng lại.
+- `Renderer.begin(null)` chỉ trả mask pool về đầu, không tô nền. Toàn cảnh đặt
+  `opaqueBackground = true` vì lớp trời cache luôn phủ kín framebuffer.
+
+Đổi lại, một số vật animate chậm được cập nhật 6–15 Hz thay vì 60 Hz: cây lay
+rất chậm, mây trôi 4–12 px/s, đèn nhà đung đưa ±3° nên mắt không thấy khác.
+Đom đóm giảm từ 100 → 72 con để giữ ngân sách khung ban đêm.
+
+### 3. Số đo thật
+
+Môi trường: Apple M4, Chrome headless `--headless=new --disable-gpu`,
+`RENDER_SCALE = 1.5` (framebuffer 1920×1080), cảnh đầy đủ. Benchmark dùng
+20 khung warm-up + 60 khung `update + draw` (không tính `putImageData`); FPS
+live đo bằng `requestAnimationFrame` 5 giây trên trang thật có UI.
+
+| Cấu hình | Trước (không cache) | Sau (cache) | Live sau |
+|---|---|---|---|
+| Ngày 1920×1080 | 58,19 ms · 17,2 fps | 16,85 ms · 59,4 fps | 52,9 fps |
+| Đêm 1920×1080 | 60,18 ms · 16,6 fps | 19,16 ms · 52,2 fps | 47,9 fps |
+| Ngày 1280×720 (`RENDER_SCALE = 1`) | 27,69 ms · 36,1 fps | 7,86 ms · 127 fps* | 60 fps* |
+| Đêm 1280×720 (`RENDER_SCALE = 1`) | 28,44 ms · 35,2 fps | 8,99 ms · 111 fps* | 60 fps* |
+
+`*` rAF bị chặn ở 60 fps; số ms mới là chi phí thật.
+
+Trong 1,4 giây chuyển ngày/đêm, trung bình 2 giây quanh mốc toggle là
+**30,97 ms/khung** (khoảng 32 fps) do phải dựng lại các lớp theo palette; sau
+khi palette ổn định, cảnh trở lại mức trong bảng.
+
+Kiểm tra bộ nhớ: chạy trang thật 5 phút, đổi ngày/đêm tự động, lấy mẫu mỗi
+30 giây (`Performance.getMetrics`): JS heap dao động 4,6–17,2 MB theo GC, không
+tăng dần; DOM node ~55–56 và listener 24 ổn định (một mốc nhảy tạm 211 node/26
+listener rồi trở lại). Bảy framebuffer cache (7 × 7,91 MiB) và mask pool cấp
+một lần lúc khởi tạo, không cấp thêm theo khung.
+
+### 4. Kiểm thử hồi quy
+
+- `tests/raster-cache.test.ts`: cùng khoá không vẽ lại; đổi `rasterKey`,
+  palette hoặc camera thì dựng lại; gộp run tĩnh; lớp đục chép đè; nhóm ground
+  giữ thứ tự và chỉ vẽ lại theo khoá.
+- `tests/framebuffer.test.ts`: `copyFrom`/`blendFrom` (vùng, alpha, khác kích
+  thước).
+- `tests/scene.test.ts`: gom đủ vùng, sắp layer, layer đầu/cuối.
+- `tests/world.test.ts`: pick/select/overlay không đổi khi bật cache (cache chỉ
+  thay danh sách vẽ, không thay danh sách pick).
+
+### 5. Ảnh kiểm tra
+
+Ảnh ngày/đêm của trang thật: `docs/evidence/issue-26-day.png`,
+`docs/evidence/issue-26-night.png`. Ảnh zoom 3× dùng để kiểm tra không mất vật
+thể: `docs/evidence/issue-26-zoom3.png`.

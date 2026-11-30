@@ -36,6 +36,7 @@ export class Mountains implements SceneObject {
   readonly description = 'Các sườn núi xa gần tạo chiều sâu phía sau khu rừng.';
   readonly algorithms = ['Scanline polygon fill', 'Polygon shading', 'Alpha blending'];
   readonly layer = Layer.MOUNTAIN_FAR; readonly interactive = false;
+  readonly cacheStatic = true;
   draw(r: Renderer, env: Env): void {
     r.polygon(FAR, env.palette.mountainFar);
     r.polygon(FAR_LIGHT, env.palette.mountainNear);

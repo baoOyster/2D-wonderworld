@@ -37,11 +37,11 @@ function makeEnv(
 }
 
 describe('Fireflies geometry', () => {
-  it('creates 100 fireflies, concentrated around the canopy and flowers', () => {
-    expect(FIREFLY_DATA).toHaveLength(100);
-    expect(FIREFLY_DATA.filter((data) => data.group === 0)).toHaveLength(40);
-    expect(FIREFLY_DATA.filter((data) => data.group === 1)).toHaveLength(35);
-    expect(FIREFLY_DATA.filter((data) => data.group === 2)).toHaveLength(25);
+  it('creates 72 fireflies, concentrated around the canopy and flowers', () => {
+    expect(FIREFLY_DATA).toHaveLength(72);
+    expect(FIREFLY_DATA.filter((data) => data.group === 0)).toHaveLength(30);
+    expect(FIREFLY_DATA.filter((data) => data.group === 1)).toHaveLength(25);
+    expect(FIREFLY_DATA.filter((data) => data.group === 2)).toHaveLength(17);
   });
 
   it('uses the correct scene layer', () => {
@@ -55,7 +55,7 @@ describe('Fireflies geometry', () => {
   it('creates a node for each firefly', () => {
     const fireflies = new Fireflies();
 
-    expect(fireflies.root.children).toHaveLength(100);
+    expect(fireflies.root.children).toHaveLength(72);
   });
 
   it('uses finite coordinates', () => {
@@ -81,14 +81,14 @@ describe('Fireflies geometry', () => {
     const start = first.emergeDelay ?? 0;
     const atHollow = fireflyPosition(first, start);
     const afterFlight = fireflyPosition(first, start + 2.5);
-    const lastDelay = FIREFLY_DATA[99].emergeDelay ?? 0;
+    const lastDelay = FIREFLY_DATA[71].emergeDelay ?? 0;
 
     expect(atHollow).toEqual(HOLLOW_SEED);
     expect(fireflyEmergence(first, start)).toBe(0);
     expect(fireflyEmergence(first, start + 0.28)).toBeCloseTo(1);
     expect(afterFlight).not.toEqual(HOLLOW_SEED);
     expect(lastDelay).toBeGreaterThan(start);
-    expect(fireflyPosition(FIREFLY_DATA[99], lastDelay)).toEqual(HOLLOW_SEED);
+    expect(fireflyPosition(FIREFLY_DATA[71], lastDelay)).toEqual(HOLLOW_SEED);
   });
 });
 
@@ -118,7 +118,7 @@ describe('Day and night visibility', () => {
     fireflies.update(env);
 
     const areas = fireflies.hitPolygons(env);
-    expect(areas).toHaveLength(100);
+    expect(areas).toHaveLength(72);
 
     // Mỗi vùng hit bám sát một đom đóm; không có vùng chữ nhật lớn
     // bắt nhầm click lên thân cây hoặc vật thể tương tác bên dưới.

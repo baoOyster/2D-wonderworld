@@ -49,6 +49,11 @@ export class CloudLayer implements SceneObject {
   readonly layer = Layer.CLOUD;
   readonly interactive = false;
 
+  /** Mây trôi rất chậm: cache 10 fps, khoá gồm cả pha ngày/đêm. */
+  rasterKey(env: Env): number {
+    return Math.floor(env.time * 10) * 16 + Math.round(env.dayPhase * 15);
+  }
+
   draw(r: Renderer, env: Env): void {
     const period = WORLD_WIDTH + WRAP_MARGIN * 2;
     for (const cloud of CLOUDS) {

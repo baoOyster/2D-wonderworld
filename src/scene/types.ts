@@ -82,6 +82,20 @@ export interface SceneObject {
   update?(env: Env): void;
   /** Vẽ vật thể lên framebuffer qua `Renderer` (không dùng API Canvas). */
   draw(r: Renderer, env: Env): void;
+  /**
+   * `true` nếu `draw` chỉ phụ thuộc palette và camera (không thời gian/pointer).
+   * `World` có thể gộp các vật kề nhau thành một lớp raster và chỉ vẽ lại khi
+   * palette hoặc camera đổi.
+   */
+  readonly cacheStatic?: boolean;
+  /** Lớp cache của vật này phủ kín framebuffer (dùng đường chép nhanh). */
+  readonly cacheOpaque?: boolean;
+  /**
+   * Nếu có, `World` cache raster của vật và chỉ vẽ lại khi khoá này, palette
+   * hoặc camera đổi. Hàm được gọi mỗi khung: cùng giá trị ⇒ hình không đổi.
+   * Chỉ khai báo khi `draw` không có tác dụng phụ.
+   */
+  rasterKey?(env: Env): number | string;
   /** Trả các mục con theo điểm neo `y` tiếp đất để sắp xếp cùng mặt phẳng đất. */
   groundDrawables?(env: Env): readonly GroundDrawable[];
   /** Đa giác world-space để hit-test; bắt buộc khi `interactive: true`. */
