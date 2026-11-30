@@ -183,6 +183,31 @@ describe('attachInput', () => {
     h.dispose();
   });
 
+  it('dùng hoverFromScreen khi world hỗ trợ để lưu vị trí nhãn', () => {
+    const view = new FakeView();
+    const canvas = new FakeCanvas(view);
+    const camera = new Camera();
+    const hoverPoints: Vec2[] = [];
+    let setHoverCalls = 0;
+    const world: InputWorld = {
+      pickFromScreen: () => null,
+      setHover: () => { setHoverCalls++; },
+      hoverFromScreen: (p) => {
+        hoverPoints.push(p);
+        return OBJECT;
+      },
+      clickFromScreen: () => null,
+      toggleDayNight: () => {},
+      select: () => {},
+    };
+    const dispose = attachInput(canvas as unknown as HTMLCanvasElement, { camera }, world);
+    canvas.dispatch('pointermove', eventOf({ clientX: 100, clientY: 100 }));
+    expect(hoverPoints).toEqual([{ x: 200, y: 200 }]);
+    expect(setHoverCalls).toBe(0);
+    expect(canvas.style.cursor).toBe('pointer');
+    dispose();
+  });
+
   it('nhấn-thả chuột trái là click, kéo xa thì không', () => {
     const h = harness();
     h.canvas.dispatch('pointerdown', eventOf({ button: 0, clientX: 100, clientY: 100 }));

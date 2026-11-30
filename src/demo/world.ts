@@ -70,7 +70,7 @@ export default function worldDemo(fb: Framebuffer, t: number): void {
   world.update(dt, t);
   const env = world.environment;
 
-  fb.clear(env.palette.skyBottom);
+  renderer.begin(env.palette.skyBottom);
   drawBackdrop(fb, env);
   world.draw(renderer);
   world.drawOverlay(overlay);

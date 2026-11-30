@@ -12,6 +12,8 @@ export interface InputEngine {
 export interface InputWorld {
   pickFromScreen(screenPoint: Vec2): SceneObject | null;
   setHover(obj: SceneObject | null): void;
+  /** Nếu có, dùng để cập nhật cả hover lẫn vị trí con trỏ cho nhãn overlay. */
+  hoverFromScreen?(screenPoint: Vec2): SceneObject | null;
   clickFromScreen(screenPoint: Vec2): SceneObject | null;
   toggleDayNight(): void;
   select(obj: SceneObject | null): void;
@@ -135,8 +137,11 @@ export function attachInput(
       return;
     }
 
-    const hit = world.pickFromScreen(screenOf(event));
-    world.setHover(hit);
+    const screen = screenOf(event);
+    const hit = world.hoverFromScreen
+      ? world.hoverFromScreen(screen)
+      : world.pickFromScreen(screen);
+    if (!world.hoverFromScreen) world.setHover(hit);
     setCursor(hit ? 'pointer' : 'default');
   };
 
@@ -164,9 +169,9 @@ export function attachInput(
   };
 
   const onPointerLeave = (): void => {
-    if (panning) return;
+    // Rời canvas luôn bỏ hover (kể cả đang pan); giữ cursor "grabbing" nếu pan.
     world.setHover(null);
-    setCursor('default');
+    if (!panning) setCursor('default');
   };
 
   const onWheel = (event: WheelEvent): void => {
