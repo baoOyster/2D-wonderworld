@@ -1,11 +1,12 @@
 import { withAlpha } from '../../core/color.ts';
+import { ellipsePolygon } from '../../core/mat3.ts';
 import { createRng } from '../../core/rng.ts';
 import { Layer } from '../layers.ts';
 import type { Renderer } from '../../core/renderer-types.ts';
 import type { ClickContext, Env, SceneObject } from '../types.ts';
 import type { Vec2 } from '../../core/vec2.ts';
 
-const CX = 1010, CY = 590, RX = 300, RY = 66;
+const CX = 1040, CY = 586, RX = 175, RY = 50;
 const HIT_POLYGON: Vec2[] = Array.from({ length: 40 }, (_, i) => {
   const angle = i * Math.PI * 2 / 40;
   return { x: CX + Math.cos(angle) * RX, y: CY + Math.sin(angle) * RY };
@@ -14,18 +15,24 @@ const rng = createRng(0x13a11);
 const RIPPLES = Array.from({ length: 12 }, () => ({
   x: -0.78 + rng() * 1.56,
   y: -0.72 + rng() * 1.44,
-  length: 12 + rng() * 28,
+  length: 10 + rng() * 22,
   phase: rng() * Math.PI * 2,
   speed: 0.45 + rng() * 0.8,
   alpha: 0.16 + rng() * 0.28,
 }));
 const REFLECTIONS = Array.from({ length: 5 }, (_, i) => ({
-  x: 1188 + (i % 2 ? 4 : -3), y: 535 + i * 13, rx: 8 + (i % 3) * 4, ry: 2 + (i % 2),
+  x: CX + RX * 0.72 + (i % 2 ? 4 : -3), y: CY - RY * 0.45 + i * (RY * 0.22),
+  rx: 7 + (i % 3) * 3, ry: 2 + (i % 2),
   alpha: 0.34 - i * 0.045,
 }));
 const DAY_GLINTS = Array.from({ length: 5 }, (_, i) => ({
-  x: 900 + i * 49, y: 566 + (i % 2) * 8, rx: 15 + (i % 3) * 5, ry: 2,
+  x: CX - RX * 0.52 + i * (RX * 0.25), y: CY - RY * 0.16 + (i % 2) * 7,
+  rx: 12 + (i % 3) * 4, ry: 2,
 }));
+const SHORE_ROCKS = [
+  { x: 882, y: 620, rx: 14, ry: 8 },
+  { x: 899, y: 626, rx: 10, ry: 6 },
+];
 
 function inLake(x: number, y: number): boolean {
   const dx = (x - CX) / RX, dy = (y - CY) / RY;
@@ -117,5 +124,18 @@ export class Lake implements SceneObject {
       r.ellipse(pointer.x, pointer.y, 2, 1, withAlpha(p.waterHighlight, 0.45), true);
     }
     r.ellipse(CX, CY, RX, RY, p.ink, false);
+
+    // Đá nhỏ ven bờ trước trái để neo đường bờ hồ vào mặt đất.
+    for (const rock of SHORE_ROCKS) {
+      r.ellipse(rock.x + 2, rock.y + 3, rock.rx + 2, rock.ry * 0.5, p.shadow, true);
+      const mask = r.mask().polygon(ellipsePolygon(rock.x, rock.y, rock.rx, rock.ry, 14));
+      r.shape(mask, {
+        fill: p.stone,
+        shade: p.stoneDark,
+        highlight: p.mushroomSpot,
+        outline: p.ink,
+        outlineWidth: 1.5,
+      });
+    }
   }
 }
